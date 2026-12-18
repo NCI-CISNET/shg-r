@@ -885,6 +885,17 @@ void Smoking_Simulator::Free()
 
 // Get the age at death from a cause of death other than lung cancer.
 // Probability is based on the individuals smoking status and their smoking intensity (for current and former smokers)
+// years_since_cess is a small integer, so pow(y, B3) is tabulated once; values come from
+// the same pow() call, keeping results bit-identical.
+namespace {
+struct PowB3Table {
+   double v[256];
+   PowB3Table() { for (int i = 0; i < 256; i++) v[i] = pow((double)i, B3); }
+};
+const PowB3Table kPowB3;
+inline double PowB3(int y) { return (y >= 0 && y < 256) ? kPowB3.v[y] : pow((double)y, B3); }
+}
+
 short Smoking_Simulator::GetAgeOfDeathFromMortality(short wStartAge, short wEndAge,
                                                    SmokingStatus eStatus, bool &bWentPastData) {
 
@@ -934,9 +945,7 @@ short Smoking_Simulator::GetAgeOfDeathFromMortality(short wStartAge, short wEndA
                   short years_since_cess = wCurrentAge - gwPersonsCessAge;
                   
                   // Calculate excess risk with optimized math
-                  // Note: B3=1.08 is close to 1.0, so pow(x, 1.08) ≈ x * x^0.08
-                  // But we keep exact calculation for reproducibility
-                  double exponent = (B0 + B1 * gdPersonsAvgCPD + B2 * gwPersonsCessAge) * pow((double)years_since_cess, B3);
+                  double exponent = (B0 + B1 * gdPersonsAvgCPD + B2 * gwPersonsCessAge) * PowB3(years_since_cess);
                   dExcessRisk = exp(exponent);
                   
                   // Multiply Excessive risk by difference between Current (for their smoking intenity) and Never probability
