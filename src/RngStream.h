@@ -19,6 +19,7 @@ public:
     void WriteState() const;
     void WriteStateFull() const;
     double RandU01();
+    void FillU01(double* out, size_t n);
     int RandInt(int i, int j);
 
 private:

@@ -323,9 +323,7 @@ public:
     inline double getNext() {
         if (__builtin_expect(next_index >= buffer_size, 0)) {  // Branch prediction hint
             // Refill buffer - generate batch of random numbers
-            for (size_t i = 0; i < buffer_size; i++) {
-                buffer[i] = stream->RandU01();
-            }
+            stream->FillU01(buffer.data(), buffer_size);
             next_index = 0;
         }
         return buffer[next_index++];

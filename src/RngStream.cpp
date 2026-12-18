@@ -22,6 +22,7 @@
  *
 \***********************************************************************/
 
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <mutex>
@@ -280,26 +281,26 @@ int CheckSeed (const unsigned long seed[6])
 //
 double RngStream::U01 ()
 {
-    long k;
-    double p1, p2, u;
-
-    /* Component 1 */
-    p1 = a12 * Cg[1] - a13n * Cg[0];
-    k = static_cast<long> (p1 / m1);
-    p1 -= k * m1;
-    if (p1 < 0.0) p1 += m1;
+    // Exact integer MRG32k3a (division-free reduction using m = 2^32 - c);
+    // bit-identical to the original floating-point recurrence.
+    const int64_t M1 = 4294967087LL, M2 = 4294944443LL;
+    int64_t s0 = (int64_t)Cg[0], s1 = (int64_t)Cg[1];
+    int64_t x = 1403580LL * s1 + (M1 - s0) * 810728LL;
+    x = (x & 0xffffffffLL) + 209 * (x >> 32);
+    x = (x & 0xffffffffLL) + 209 * (x >> 32);
+    if (x >= M1) x -= M1;
+    double p1 = (double)x;
     Cg[0] = Cg[1]; Cg[1] = Cg[2]; Cg[2] = p1;
 
-    /* Component 2 */
-    p2 = a21 * Cg[5] - a23n * Cg[3];
-    k = static_cast<long> (p2 / m2);
-    p2 -= k * m2;
-    if (p2 < 0.0) p2 += m2;
+    int64_t s3 = (int64_t)Cg[3], s5 = (int64_t)Cg[5];
+    int64_t y = 527612LL * s5 + (M2 - s3) * 1370589LL;
+    y = (y & 0xffffffffLL) + 22853 * (y >> 32);
+    y = (y & 0xffffffffLL) + 22853 * (y >> 32);
+    if (y >= M2) y -= M2;
+    double p2 = (double)y;
     Cg[3] = Cg[4]; Cg[4] = Cg[5]; Cg[5] = p2;
 
-    /* Combination */
-    u = ((p1 > p2) ? (p1 - p2) * norm_ : (p1 - p2 + m1) * norm_);
-
+    double u = ((p1 > p2) ? (p1 - p2) * norm_ : (p1 - p2 + m1) * norm_);
     return (anti == false) ? u : (1 - u);
 }
 
@@ -577,3 +578,31 @@ int RngStream::RandInt (int low, int high)
 {
     return low + static_cast<int> ((high - low + 1.0) * RandU01 ());
 };
+
+//-------------------------------------------------------------------------
+// Generate n numbers exactly as n successive RandU01() calls would, keeping
+// the state in integer registers for the whole batch.
+void RngStream::FillU01 (double* out, size_t n)
+{
+    if (incPrec) { for (size_t i = 0; i < n; i++) out[i] = RandU01(); return; }
+    const int64_t M1 = 4294967087LL, M2 = 4294944443LL;
+    int64_t a0 = (int64_t)Cg[0], a1 = (int64_t)Cg[1], a2 = (int64_t)Cg[2];
+    int64_t b0 = (int64_t)Cg[3], b1 = (int64_t)Cg[4], b2 = (int64_t)Cg[5];
+    for (size_t i = 0; i < n; i++) {
+        int64_t x = 1403580LL * a1 + (M1 - a0) * 810728LL;
+        x = (x & 0xffffffffLL) + 209 * (x >> 32);
+        x = (x & 0xffffffffLL) + 209 * (x >> 32);
+        if (x >= M1) x -= M1;
+        a0 = a1; a1 = a2; a2 = x;
+        int64_t y = 527612LL * b2 + (M2 - b0) * 1370589LL;
+        y = (y & 0xffffffffLL) + 22853 * (y >> 32);
+        y = (y & 0xffffffffLL) + 22853 * (y >> 32);
+        if (y >= M2) y -= M2;
+        b0 = b1; b1 = b2; b2 = y;
+        double p1 = (double)x, p2 = (double)y;
+        double u = (p1 > p2) ? (p1 - p2) * norm_ : (p1 - p2 + m1) * norm_;
+        out[i] = anti ? (1 - u) : u;
+    }
+    Cg[0] = (double)a0; Cg[1] = (double)a1; Cg[2] = (double)a2;
+    Cg[3] = (double)b0; Cg[4] = (double)b1; Cg[5] = (double)b2;
+}
