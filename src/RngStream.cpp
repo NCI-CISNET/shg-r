@@ -223,52 +223,44 @@ void MatPowModM (const double A[3][3], double B[3][3], double m, long n)
 //
 int CheckSeed (const unsigned long seed[6])
 {
-    int i;
-
-    for (i = 0; i < 3; ++i) {
-        #ifdef IS_R
-        // Maybe add Rcpp::Stop() here
-        #else
+    // The integer recurrence in U01()/FillU01() relies on these bounds to avoid
+    // signed 64-bit overflow, so they are enforced in every build.
+    for (int i = 0; i < 3; ++i) {
         if (seed[i] >= m1) {
+            #ifndef IS_R
             cerr << "****************************************\n"
                  << "ERROR: Seed[" << i << "] >= 4294967087, Seed is not set."
                  << "\n****************************************\n\n";
+            #endif
             return (-1);
         }
-        #endif
     }
-    for (i = 3; i < 6; ++i) {
+    for (int i = 3; i < 6; ++i) {
         if (seed[i] >= m2) {
-            #ifdef IS_R
-            // Maybe add Rcpp::Stop() here
-            #else
+            #ifndef IS_R
             cerr << "*****************************************\n"
                  << "ERROR: Seed[" << i << "] >= 4294944443, Seed is not set."
                  << "\n*****************************************\n\n";
-            return (-1);
             #endif
+            return (-1);
         }
     }
     if (seed[0] == 0 && seed[1] == 0 && seed[2] == 0) {
-        #ifdef IS_R
-        // Maybe add Rcpp::Stop() here
-        #else
-         cerr << "****************************\n"
-              << "ERROR: First 3 seeds = 0.\n"
-              << "****************************\n\n";
-         return (-1);
+        #ifndef IS_R
+        cerr << "****************************\n"
+             << "ERROR: First 3 seeds = 0.\n"
+             << "****************************\n\n";
         #endif
+        return (-1);
     }
-    #ifdef IS_R
-    // Maybe add Rcpp::Stop() here
-    #else
     if (seed[3] == 0 && seed[4] == 0 && seed[5] == 0) {
-         cerr << "****************************\n"
-              << "ERROR: Last 3 seeds = 0.\n"
-              << "****************************\n\n";
-         return (-1);
+        #ifndef IS_R
+        cerr << "****************************\n"
+             << "ERROR: Last 3 seeds = 0.\n"
+             << "****************************\n\n";
+        #endif
+        return (-1);
     }
-    #endif
 
     return 0;
 }

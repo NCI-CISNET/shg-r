@@ -331,6 +331,22 @@ void SHGInterface::set_rngstream_seed(Rcpp::NumericVector seed) {
    if (seed.size() != 6) {
       Rcpp::stop("RngStream requires a seed vector with exactly 6 elements) Provided: " + to_string(seed.size()));
    }
+   // MRG32k3a requires seed[0..2] < m1 and seed[3..5] < m2, with neither triple all zero.
+   const double m1 = 4294967087.0, m2 = 4294944443.0;
+   for (int i = 0; i < 6; i++) {
+      const double v = seed[i];
+      const double limit = (i < 3) ? m1 : m2;
+      if (!std::isfinite(v) || v < 0 || v != std::floor(v) || v >= limit) {
+         Rcpp::stop("RngStream seed[" + to_string(i + 1) + "] must be a whole number in [0, " +
+                    to_string(static_cast<long long>(limit)) + ")");
+      }
+   }
+   if (seed[0] == 0 && seed[1] == 0 && seed[2] == 0) {
+      Rcpp::stop("RngStream seeds 1-3 must not all be zero");
+   }
+   if (seed[3] == 0 && seed[4] == 0 && seed[5] == 0) {
+      Rcpp::stop("RngStream seeds 4-6 must not all be zero");
+   }
    rngstream_seed.clear();
    rngstream_seed.reserve(6);
    for (int i = 0; i < 6; i++) {

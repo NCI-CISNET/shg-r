@@ -16,6 +16,7 @@
 #define RNG_STRATEGY_H
 
 #include <memory>
+#include <stdexcept>
 
 #ifdef IS_R
 #include <Rcpp.h>
@@ -197,7 +198,11 @@ public:
         // Offering the possibility to set a seed but typically not needed
         // Once the initial seed is set for the Initiation stream, we use substreams for the other RNGs
         gpInitiationRNG = new RngStream();
-        gpInitiationRNG->SetSeed(seed);
+        if (!gpInitiationRNG->SetSeed(seed)) {
+            delete gpInitiationRNG;
+            gpInitiationRNG = nullptr;
+            throw std::invalid_argument("Invalid RngStream seed");
+        }
         gpCessationRNG = new RngStream(*gpInitiationRNG);
         gpCessationRNG->ResetNextSubstream();
         gpMortalityRNG  = new RngStream(*gpCessationRNG);
