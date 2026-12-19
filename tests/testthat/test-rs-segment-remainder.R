@@ -1,7 +1,7 @@
 # Regression: RngStream multi-segment runs where repeat %% segments != 0 must match the
 # CLI segment split (first `remainder` segments get one extra individual). The R wrapper
 # previously put the entire remainder on the last segment only.
-# The segment split only affects draws with the pre-7.0 shared streams, so the
+# The segment split only affects draws with the pre-7.1 shared streams, so the
 # fingerprint tests use legacy_rng_streams = TRUE.
 
 library(SmokingHistoryGenerator)

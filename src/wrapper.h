@@ -102,7 +102,7 @@ public:
     int number_of_segments = -1;  // -1 = auto-calculate when multi-threaded
     int num_threads = -1;         // -1 = auto (all cores), 1 = single-threaded, N = N threads
     string rng_strategy = "RngStream";
-    // RngStream only: true = pre-7.0 shared per-segment streams with oversampling;
+    // RngStream only: true = pre-7.1 shared per-segment streams with oversampling;
     // false = per-person substreams (common random numbers).
     bool legacy_rng_streams = false;
     string cpd_format = "sparse"; // "none" (fastest), "sparse" (default), "legacy" (backwards compat)
