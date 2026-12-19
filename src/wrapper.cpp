@@ -42,6 +42,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -762,7 +763,7 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
       assembleSegmentFiles(tempFiles, output_file, repeat, headerRace, headerSex, headerYob,
                            n, asyncWorkerThreads, bAutoSegments);
       
-      delete pSharedData;
+      pSharedData->release();
       
       Rcpp::Rcout << "[INFO] Results written to: " << output_file << "\n" << std::flush;
 
@@ -830,8 +831,8 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
       }
     }
 
-   // Clean up shared data
-   delete pSharedData;
+   // Drop the creator's reference; segment simulators released theirs when destroyed.
+   pSharedData->release();
 
    // Convert to Rcpp::DataFrame - conditionally include CPD
    Rcpp::IntegerVector initiationAgeVec(initiationAge.begin(), initiationAge.end());
@@ -1103,7 +1104,10 @@ void SHGInterface::runSimSegment(int repeat,
 
    // Use shared data constructor (reuses pre-loaded data, no file I/O per segment)
    short wOutputType = 1; // Not relevant for R
-   Smoking_Simulator* qSimulator = new Smoking_Simulator(pSharedData, wOutputType, immediate_cessation_year);
+   // Owned here so the simulator (and its CPD cache / shared-data reference) is freed when the
+   // segment finishes or throws.
+   std::unique_ptr<Smoking_Simulator> qSimulator(
+      new Smoking_Simulator(pSharedData, wOutputType, immediate_cessation_year));
    
    qSimulator->gbSkipValidation = true;     // Skip input validation (inputs pre-validated by R)
 
@@ -1227,7 +1231,10 @@ void SHGInterface::runSimSegmentToFile(int repeat,
    
    // Create simulator using shared data
    short wOutputType = 1;
-   Smoking_Simulator* qSimulator = new Smoking_Simulator(pSharedData, wOutputType, immediate_cessation_year);
+   // Owned here so the simulator (and its CPD cache / shared-data reference) is freed when the
+   // segment finishes or throws.
+   std::unique_ptr<Smoking_Simulator> qSimulator(
+      new Smoking_Simulator(pSharedData, wOutputType, immediate_cessation_year));
    qSimulator->gbSkipValidation = true;
    
    // Set RNG strategy (match RunWebVersion / CLI; see runSimSegment)
@@ -1268,7 +1275,6 @@ void SHGInterface::runSimSegmentToFile(int repeat,
    }
    
    fclose(pOutFile);
-   delete qSimulator;
 }
 
 // Assemble temp segment files into final output with XML header (matching CLI format)
