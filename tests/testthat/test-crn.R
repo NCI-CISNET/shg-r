@@ -53,7 +53,8 @@ test_that("CRN data frame runs and file output do not depend on segment count", 
   f7 <- tempfile(fileext = ".csv")
   on.exit(unlink(c(f1, f7)), add = TRUE)
   .crn_quiet(.crn_shg(1, 1)$runSimFromFixedValues(503, 0, 0, 1950, f1))
-  .crn_quiet(.crn_shg(7, 4)$runSimFromFixedValues(503, 0, 0, 1950, f7))
+  # One thread: Windows refuses disk output with multi-threaded execution.
+  .crn_quiet(.crn_shg(7, 1)$runSimFromFixedValues(503, 0, 0, 1950, f7))
   expect_length(rows(f1), 503)
   expect_identical(rows(f1), rows(f7))
 })
