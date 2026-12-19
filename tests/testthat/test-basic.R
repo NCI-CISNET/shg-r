@@ -722,6 +722,27 @@ test_that("RngStream: custom seed produces different results and reverting to de
   expect_equal(baseline_stats$age_at_death, reset_stats$age_at_death)
 })
 
+test_that("rngstream_seed rejects values outside the MRG32k3a ranges", {
+  shg <- new(SHGInterface)
+  shg$rngstream_seed <- c(4294967086, 1, 1, 4294944442, 1, 1)
+  expect_equal(shg$rngstream_seed, c(4294967086, 1, 1, 4294944442, 1, 1))
+  shg$rng_strategy <- "RngStream"
+  shg$number_of_segments <- 1
+  shg$num_threads <- 1
+  expect_equal(nrow(shg$runSimFromFixedValues(100, 0, 0, 1950)), 100)
+
+  expect_error(shg$rngstream_seed <- c(4294967087, 1, 1, 1, 1, 1), "seed\\[1\\]")
+  expect_error(shg$rngstream_seed <- c(1, 1, 1, 4294944443, 1, 1), "seed\\[4\\]")
+  expect_error(shg$rngstream_seed <- c(1e19, 1, 1, 1, 1, 1), "seed\\[1\\]")
+  expect_error(shg$rngstream_seed <- c(1, -1, 1, 1, 1, 1), "seed\\[2\\]")
+  expect_error(shg$rngstream_seed <- c(1, 1, 1.5, 1, 1, 1), "seed\\[3\\]")
+  expect_error(shg$rngstream_seed <- c(1, 1, NA, 1, 1, 1), "seed\\[3\\]")
+  expect_error(shg$rngstream_seed <- c(0, 0, 0, 1, 1, 1), "seeds 1-3")
+  expect_error(shg$rngstream_seed <- c(1, 1, 1, 0, 0, 0), "seeds 4-6")
+  # A rejected value leaves the previous seed in place.
+  expect_equal(shg$rngstream_seed, c(4294967086, 1, 1, 4294944442, 1, 1))
+})
+
 test_that("get_current_seeds() returns correct seeds based on RNG strategy", {
   shg_mt <- new(SHGInterface)
   shg_mt$num_threads <- 1

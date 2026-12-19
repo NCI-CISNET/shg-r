@@ -18,6 +18,7 @@
 #include <mutex>
 #include <atomic>
 #include <vector>
+#include <unordered_map>
 
 #ifdef IS_R
 #include <Rcpp.h>
@@ -251,6 +252,18 @@ class Smoking_Simulator {
       void Free();
       // void CalcCigarettesPerDay();
       void CalcCigarettesPerDaySwitch();
+      void CalcCigarettesPerDaySwitchUncached();
+
+      // Per-stratum CPD switching tables. The transition matrix for a given age depends only on
+      // race/sex/cohort and the CPD table, so it is built once per stratum instead of per person.
+      struct CpdSwitchTables {
+         std::vector<double> initCum;   // [row][group] cumulative initial-group distribution
+         std::vector<double> switchCum; // [row][fromGroup][toGroup] cumulative switch distribution
+      };
+      std::unordered_map<long, CpdSwitchTables> gCpdSwitchCache;
+      const long double* gpCpdSwitchCacheSrc = nullptr;
+      std::vector<long> gCpdGroupOverLife;
+      const CpdSwitchTables& GetCpdSwitchTables(long lCpdStartIndex, long nRows, long nColumns);
       short GetAgeOfDeathFromMortality(short wStartAge, short wEndAge, SmokingStatus eStatus, bool &bWentPastData) __attribute__((hot));
       
       // Inline hot RNG accessor functions for better performance

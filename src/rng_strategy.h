@@ -16,6 +16,7 @@
 #define RNG_STRATEGY_H
 
 #include <memory>
+#include <stdexcept>
 
 #ifdef IS_R
 #include <Rcpp.h>
@@ -197,7 +198,11 @@ public:
         // Offering the possibility to set a seed but typically not needed
         // Once the initial seed is set for the Initiation stream, we use substreams for the other RNGs
         gpInitiationRNG = new RngStream();
-        gpInitiationRNG->SetSeed(seed);
+        if (!gpInitiationRNG->SetSeed(seed)) {
+            delete gpInitiationRNG;
+            gpInitiationRNG = nullptr;
+            throw std::invalid_argument("Invalid RngStream seed");
+        }
         gpCessationRNG = new RngStream(*gpInitiationRNG);
         gpCessationRNG->ResetNextSubstream();
         gpMortalityRNG  = new RngStream(*gpCessationRNG);
@@ -323,9 +328,7 @@ public:
     inline double getNext() {
         if (__builtin_expect(next_index >= buffer_size, 0)) {  // Branch prediction hint
             // Refill buffer - generate batch of random numbers
-            for (size_t i = 0; i < buffer_size; i++) {
-                buffer[i] = stream->RandU01();
-            }
+            stream->FillU01(buffer.data(), buffer_size);
             next_index = 0;
         }
         return buffer[next_index++];

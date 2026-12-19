@@ -42,6 +42,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -330,6 +331,22 @@ Rcpp::NumericVector SHGInterface::get_rngstream_seed() {
 void SHGInterface::set_rngstream_seed(Rcpp::NumericVector seed) {
    if (seed.size() != 6) {
       Rcpp::stop("RngStream requires a seed vector with exactly 6 elements) Provided: " + to_string(seed.size()));
+   }
+   // MRG32k3a requires seed[0..2] < m1 and seed[3..5] < m2, with neither triple all zero.
+   const double m1 = 4294967087.0, m2 = 4294944443.0;
+   for (int i = 0; i < 6; i++) {
+      const double v = seed[i];
+      const double limit = (i < 3) ? m1 : m2;
+      if (!std::isfinite(v) || v < 0 || v != std::floor(v) || v >= limit) {
+         Rcpp::stop("RngStream seed[" + to_string(i + 1) + "] must be a whole number in [0, " +
+                    to_string(static_cast<long long>(limit)) + ")");
+      }
+   }
+   if (seed[0] == 0 && seed[1] == 0 && seed[2] == 0) {
+      Rcpp::stop("RngStream seeds 1-3 must not all be zero");
+   }
+   if (seed[3] == 0 && seed[4] == 0 && seed[5] == 0) {
+      Rcpp::stop("RngStream seeds 4-6 must not all be zero");
    }
    rngstream_seed.clear();
    rngstream_seed.reserve(6);
@@ -746,7 +763,7 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
       assembleSegmentFiles(tempFiles, output_file, repeat, headerRace, headerSex, headerYob,
                            n, asyncWorkerThreads, bAutoSegments);
       
-      delete pSharedData;
+      pSharedData->release();
       
       Rcpp::Rcout << "[INFO] Results written to: " << output_file << "\n" << std::flush;
 
@@ -814,8 +831,8 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
       }
     }
 
-   // Clean up shared data
-   delete pSharedData;
+   // Drop the creator's reference; segment simulators released theirs when destroyed.
+   pSharedData->release();
 
    // Convert to Rcpp::DataFrame - conditionally include CPD
    Rcpp::IntegerVector initiationAgeVec(initiationAge.begin(), initiationAge.end());
@@ -1087,7 +1104,10 @@ void SHGInterface::runSimSegment(int repeat,
 
    // Use shared data constructor (reuses pre-loaded data, no file I/O per segment)
    short wOutputType = 1; // Not relevant for R
-   Smoking_Simulator* qSimulator = new Smoking_Simulator(pSharedData, wOutputType, immediate_cessation_year);
+   // Owned here so the simulator (and its CPD cache / shared-data reference) is freed when the
+   // segment finishes or throws.
+   std::unique_ptr<Smoking_Simulator> qSimulator(
+      new Smoking_Simulator(pSharedData, wOutputType, immediate_cessation_year));
    
    qSimulator->gbSkipValidation = true;     // Skip input validation (inputs pre-validated by R)
 
@@ -1211,7 +1231,10 @@ void SHGInterface::runSimSegmentToFile(int repeat,
    
    // Create simulator using shared data
    short wOutputType = 1;
-   Smoking_Simulator* qSimulator = new Smoking_Simulator(pSharedData, wOutputType, immediate_cessation_year);
+   // Owned here so the simulator (and its CPD cache / shared-data reference) is freed when the
+   // segment finishes or throws.
+   std::unique_ptr<Smoking_Simulator> qSimulator(
+      new Smoking_Simulator(pSharedData, wOutputType, immediate_cessation_year));
    qSimulator->gbSkipValidation = true;
    
    // Set RNG strategy (match RunWebVersion / CLI; see runSimSegment)
@@ -1252,7 +1275,6 @@ void SHGInterface::runSimSegmentToFile(int repeat,
    }
    
    fclose(pOutFile);
-   delete qSimulator;
 }
 
 // Assemble temp segment files into final output with XML header (matching CLI format)

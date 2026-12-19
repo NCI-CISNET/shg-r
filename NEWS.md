@@ -6,6 +6,14 @@
 
 - Package releases now use standard R semver (starting at `7.0.0`). The former `{CLI engine}-{R wrapper}` form (e.g. `6.5.3-1.0.1` on CRAN) is retired.
 
+### Performance
+
+- Simulations are faster with bit-identical output. Averaged over birth cohorts 1900–2020 (1M people, NHIS-2018 inputs, 12-core Apple M-series): 8.8 s → 2.0 s single-threaded (about 4.4×) and 1.43 s → 0.52 s on all cores (about 2.8×).
+  - CPD switching tables are built once per race/sex/cohort stratum instead of per person.
+  - `RngStream` uses exact integer MRG32k3a arithmetic and fills its buffer in batches.
+  - `pow(years_since_cessation, B3)` in former-smoker mortality is tabulated.
+- New golden-output test guards against unintended result changes.
+
 ### Memory safety (CRAN gcc-ASAN / valgrind)
 
 - Fix seed string alloc/dealloc mismatch in `RunWebVersion` (`new[]` / `delete[]` consistently).

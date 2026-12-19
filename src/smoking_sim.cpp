@@ -481,7 +481,127 @@ SmokingSimulatorSharedData* Smoking_Simulator::CreateSharedData(
 
 
 // Switching algorithm documentation
+// Builds (once per stratum) the cumulative distributions that CalcCigarettesPerDaySwitchUncached()
+// recomputes for every person. Arithmetic mirrors that function exactly so draws map to the
+// same groups and output is bit-identical.
+const Smoking_Simulator::CpdSwitchTables& Smoking_Simulator::GetCpdSwitchTables(long lCpdStartIndex, long nRows, long nColumns) {
+   if (gpCpdSwitchCacheSrc != gdCigarettesPerDay) {
+      gCpdSwitchCache.clear();
+      gpCpdSwitchCacheSrc = gdCigarettesPerDay;
+   }
+   auto it = gCpdSwitchCache.find(lCpdStartIndex);
+   if (it != gCpdSwitchCache.end())
+      return it->second;
+
+   const long nC = nColumns;
+   std::vector<double> f(nRows * nC);
+   for (long k = 0; k < nRows * nC; k++)
+      f[k] = gdCigarettesPerDay[lCpdStartIndex + k];
+
+   CpdSwitchTables c;
+   c.initCum.assign(nRows * nC, 0.0);
+   c.switchCum.assign(nRows * nC * nC, 0.0);
+   std::vector<double> Tij(nC * nC), r0(nC), r1(nC);
+   for (long row = 0; row < nRows; row++) {
+      double sum = 0;
+      for (long j = 0; j < nC; j++) {
+         sum += f[row * nC + j];
+         c.initCum[row * nC + j] = sum;
+      }
+      if (row == 0)
+         continue;
+
+      std::memset(Tij.data(), 0, nC * nC * sizeof(double));
+      for (long j = 0; j < nC; j++) {
+         r0[j] = f[(row - 1) * nC + j];
+         r1[j] = f[row * nC + j];
+      }
+      for (long m = 0; m < nC; m++) {
+         for (long n = 0; n < nC; n++) {
+            double term1 = r0[m];
+            double term2 = r1[n];
+            for (long l = 0; l < m; l++)
+               term2 -= Tij[l * nC + n];
+            for (long l = 0; l < n; l++)
+               term1 -= Tij[m * nC + l];
+            double min_val = (term1 < term2) ? term1 : term2;
+            Tij[m * nC + n] = (min_val < 0) ? 0 : min_val;
+         }
+      }
+      for (long g = 0; g < nC; g++) {
+         const double r0_group_inv = (r0[g] == 0.0) ? 0.0 : (1.0 / r0[g]);
+         double* out = &c.switchCum[(row * nC + g) * nC];
+         for (long j = 0; j < nC; j++)
+            out[j] = Tij[g * nC + j] * r0_group_inv;
+         sum = 0;
+         for (long j = 0; j < nC; j++) {
+            sum += out[j];
+            out[j] = sum;
+         }
+      }
+   }
+   return gCpdSwitchCache.emplace(lCpdStartIndex, std::move(c)).first->second;
+}
+
 void Smoking_Simulator::CalcCigarettesPerDaySwitch() {
+   const long nColumns = gwNumSmokingGrps;
+   // Unusual inputs (no CPD groups, more groups than cpd_lookup maps, non-smoker, initiation
+   // outside the CPD table) keep the original per-person routine and its error handling. The
+   // group cap also bounds the cache, whose size grows with groups^2.
+   if (nColumns <= 0 || nColumns > 6 || gwPersonsInitAge == -999 ||
+       gwPersonsInitAge < gwCpdMinAge || gwPersonsInitAge > gwCpdMaxAge) {
+      CalcCigarettesPerDaySwitchUncached();
+      return;
+   }
+
+   const long nRows = glCpdYOBOffset / nColumns;
+   const long lCpdStartIndex = (glCpdRaceOffset * (gwPersonsRace)) +
+                               (glCpdSexOffset * (gwPersonsSex)) +
+                               (glCpdYOBOffset * GetYOBCohortGroup(gwPersonsYOB));
+   const CpdSwitchTables& tables = GetCpdSwitchTables(lCpdStartIndex, nRows, nColumns);
+
+   gCpdGroupOverLife.assign(nRows, -999);
+   long group = -999;
+   for (long calAge = gwPersonsInitAge; calAge <= gwCpdMaxAge; calAge++) {
+      const long rowOff = calAge - gwCpdMinAge;
+      const double* cum = (calAge == gwPersonsInitAge)
+         ? &tables.initCum[rowOff * nColumns]
+         : &tables.switchCum[(rowOff * nColumns + group) * nColumns];
+      const double roll = GetNextRandForIndiv();
+      long g = 0;
+      for (long j = 0; j < nColumns; j++)
+         g += (roll > cum[j]) ? 1 : 0;
+      group = (g >= nColumns) ? nColumns - 1 : g;
+      gCpdGroupOverLife[rowOff] = group;
+   }
+
+   const short wYearsAsSmoker = (gwPersonsCessAge == -999)
+      ? wSIM_CUTOFF_YEAR - (gwPersonsYOB + gwPersonsInitAge) + 1
+      : gwPersonsCessAge - gwPersonsInitAge + 1;
+   gdPersonsCPDbyAge = gdPersonsCPDbyAgeStorage;
+   for (short i = 0; i < wYearsAsSmoker && i < 100; i++)
+      gdPersonsCPDbyAge[i] = -10;
+
+   static const double cpd_lookup[6] = {3.0, 10.0, 20.0, 30.0, 40.0, 60.0};
+   const short endAge = (gwPersonsCessAge == -999) ? 99 : gwPersonsCessAge;
+   const long lastCpdRow = nRows - 1;
+   double dSumOfCpd = 0;
+   for (short i = gwPersonsInitAge; i <= endAge; i++) {
+      const short m = i - gwPersonsInitAge;
+      long rowIdx = static_cast<long>(i) - gwCpdMinAge;
+      if (rowIdx < 0)
+         rowIdx = 0;
+      else if (rowIdx > lastCpdRow)
+         rowIdx = lastCpdRow;
+      const short grp = static_cast<short>(gCpdGroupOverLife[rowIdx]);
+      gdPersonsCPDbyAge[m] = (grp >= 0 && grp < 6) ? cpd_lookup[grp] : 3.0;
+      dSumOfCpd += gdPersonsCPDbyAge[m];
+   }
+   gdPersonsAvgCPD = dSumOfCpd / (double)wYearsAsSmoker;
+}
+
+// Original per-person implementation; used as the fallback for unusual inputs.
+void Smoking_Simulator::CalcCigarettesPerDaySwitchUncached() {
 
    // Common case: nColumns == 6 (typical smoking groups)
    // This allows compiler to better optimize loops
@@ -766,6 +886,17 @@ void Smoking_Simulator::Free()
 
 // Get the age at death from a cause of death other than lung cancer.
 // Probability is based on the individuals smoking status and their smoking intensity (for current and former smokers)
+// years_since_cess is a small integer, so pow(y, B3) is tabulated once; values come from
+// the same pow() call, keeping results bit-identical.
+namespace {
+struct PowB3Table {
+   double v[256];
+   PowB3Table() { for (int i = 0; i < 256; i++) v[i] = pow((double)i, B3); }
+};
+const PowB3Table kPowB3;
+inline double PowB3(int y) { return (y >= 0 && y < 256) ? kPowB3.v[y] : pow((double)y, B3); }
+}
+
 short Smoking_Simulator::GetAgeOfDeathFromMortality(short wStartAge, short wEndAge,
                                                    SmokingStatus eStatus, bool &bWentPastData) {
 
@@ -815,9 +946,7 @@ short Smoking_Simulator::GetAgeOfDeathFromMortality(short wStartAge, short wEndA
                   short years_since_cess = wCurrentAge - gwPersonsCessAge;
                   
                   // Calculate excess risk with optimized math
-                  // Note: B3=1.08 is close to 1.0, so pow(x, 1.08) ≈ x * x^0.08
-                  // But we keep exact calculation for reproducibility
-                  double exponent = (B0 + B1 * gdPersonsAvgCPD + B2 * gwPersonsCessAge) * pow((double)years_since_cess, B3);
+                  double exponent = (B0 + B1 * gdPersonsAvgCPD + B2 * gwPersonsCessAge) * PowB3(years_since_cess);
                   dExcessRisk = exp(exponent);
                   
                   // Multiply Excessive risk by difference between Current (for their smoking intenity) and Never probability
@@ -1186,6 +1315,8 @@ std::lock_guard<std::mutex> lock(dataMutex);
       glCpdRaceOffset    = glCpdSexOffset * gwNumSexValues;
       lCpdArraySize      = glCpdRaceOffset * gwNumRaceValues;
       gdCigarettesPerDay = new long double[lCpdArraySize];
+      gCpdSwitchCache.clear();
+      gpCpdSwitchCacheSrc = nullptr;
       lMaxLinesExpected  = lCpdArraySize/gwNumIntensityGrps;  //All of the intesity groups are on a single line per by-group
 
       // 
