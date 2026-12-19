@@ -6,6 +6,13 @@
 
 - Package releases now use standard R semver (starting at `7.0.0`). The former `{CLI engine}-{R wrapper}` form (e.g. `6.5.3-1.0.1` on CRAN) is retired.
 
+### Common random numbers (RngStream default changes results)
+
+- `RngStream` runs now give each person their own MRG32k3a substreams (person `k`, stream `s` uses substream `4k + s` of the seed). Results no longer depend on `number_of_segments` or `num_threads`, and a scenario change (for example `immediate_cessation_year`) leaves the random draws of people it does not affect unchanged, so scenario comparisons have much lower Monte Carlo noise.
+- **Results differ from earlier releases for the same seed.** Set `shg$legacy_rng_streams <- TRUE` (or `legacy_rng_streams: true` in a config) to use the pre-7.0 shared per-segment streams and reproduce older results exactly. `MersenneTwister` and `LegacyRunWebVersion()` are unchanged.
+- Config lists from `getConfig()` are now `config_version` `1.1` and include `legacy_rng_streams`. Saved `1.0` configs without the key load with `legacy_rng_streams = TRUE`, so they still reproduce their original results.
+- Engine build id is now `6.6.0`.
+
 ### Performance
 
 - Simulations are faster with bit-identical output. Averaged over birth cohorts 1900–2020 (1M people, NHIS-2018 inputs, 12-core Apple M-series): 8.8 s → 2.0 s single-threaded (about 4.4×) and 1.43 s → 0.52 s on all cores (about 2.8×).

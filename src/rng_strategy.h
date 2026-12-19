@@ -42,6 +42,8 @@ public:
     virtual void writeRNGState() = 0;  // writes the current state of the RNGs to the console
     virtual void incrementSubstreams() = 0;
     virtual std::vector<double> getRNGStateFingerprint() = 0;  // returns a fingerprint of the RNG state for comparison
+    // Called before simulating person k (global index); per-person strategies switch substreams here.
+    virtual void beginPerson(long long) {}
     void incrementSubstreams(int n) {
         // Helper method to increment the 4 substream sets n times
         for (int i = 0; i < n; i++) {

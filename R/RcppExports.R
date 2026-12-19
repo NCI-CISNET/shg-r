@@ -21,6 +21,7 @@
 #' @field cpd_filename Set or get the cpd filename
 #' @field immediate_cessation_year Set or get Immediate Cessation Year; If 0, no immediate cessation
 #' @field mt_seeds Set or get MersenneTwister seeds. Must be a numeric vector of exactly 4 values (one for each stream: initiation, cessation, life table, individual). If not set, default seeds are used. Only used when rng_strategy is "MersenneTwister".
+#' @field legacy_rng_streams Logical, RngStream only. FALSE (default): each person draws from their own MRG32k3a substreams (common random numbers), so results do not depend on segment or thread count and a scenario change leaves unaffected people's draws unchanged. TRUE: the pre-7.0 shared per-segment streams with oversampling, which reproduce results from SmokingHistoryGenerator < 7.0 (configs with config_version 1.0 load with TRUE). Ignored for MersenneTwister.
 #' @field rngstream_seed Set or get RngStream seed. Must be a numeric vector of exactly 6 values (a single seed vector that generates 4 substreams, one for each stream: initiation, cessation, life table, individual). If not set, default seed is used. Only used when rng_strategy is "RngStream".
 NULL
 
@@ -62,10 +63,10 @@ NULL
 #'   "RNGSTRATEGY=RngStream",
 #'   "RNGSTREAM_SEED=12345,12345,12345,12345,12345,12345",
 #'   "RACE=0", "SEX=0", "YOB=1950", "CESSATION_YR=0", "REPEAT=100",
-#'   paste0("INIT_PROB=", file.path(d, "smoking", "initiation.csv")),
-#'   paste0("CESS_PROB=", file.path(d, "smoking", "cessation.csv")),
-#'   paste0("MORTALITY_PROB=", file.path(d, "mortality", "acm.csv")),
-#'   paste0("CPD_DATA=", file.path(d, "smoking", "cpd.csv")),
+#'   paste0("INIT_PROB=", file.path(d, "smok", "initiation.csv")),
+#'   paste0("CESS_PROB=", file.path(d, "smok", "cessation.csv")),
+#'   paste0("MORTALITY_PROB=", file.path(d, "mort", "acm.csv")),
+#'   paste0("CPD_DATA=", file.path(d, "smok", "cpd.csv")),
 #'   paste0("OUTPUTFILE=", tempfile("out_", fileext = ".txt")),
 #'   paste0("ERRORFILE=", tempfile("err_", fileext = ".txt"))
 #' ), tf)

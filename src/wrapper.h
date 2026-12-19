@@ -95,11 +95,16 @@ public:
 
     bool fileExists(const char* filename);
     Smoking_Simulator* loadSimulator();
-    void setupRNGStrategy(Smoking_Simulator* qSimulator);  // Helper to avoid DRY
+    // Installs the configured RNG on qSimulator and positions it for segmentNumber.
+    // Returns the per-person strategy (call beginPerson(k) before each person) or nullptr.
+    RNG_Strategy* setupRNGStrategy(Smoking_Simulator* qSimulator, int segmentNumber);
 
     int number_of_segments = -1;  // -1 = auto-calculate when multi-threaded
     int num_threads = -1;         // -1 = auto (all cores), 1 = single-threaded, N = N threads
     string rng_strategy = "RngStream";
+    // RngStream only: true = pre-7.0 shared per-segment streams with oversampling;
+    // false = per-person substreams (common random numbers).
+    bool legacy_rng_streams = false;
     string cpd_format = "sparse"; // "none" (fastest), "sparse" (default), "legacy" (backwards compat)
     string output_file = "";      // Empty = return DataFrame; set path = write to disk like CLI
     
@@ -133,6 +138,9 @@ public:
 
     string get_rng_strategy() {return rng_strategy;};
     void set_rng_strategy(string strategy);
+
+    bool get_legacy_rng_streams() {return legacy_rng_streams;};
+    void set_legacy_rng_streams(bool v) {legacy_rng_streams = v;};
 
     string get_cpd_format() {return cpd_format;};
     void set_cpd_format(string format);
