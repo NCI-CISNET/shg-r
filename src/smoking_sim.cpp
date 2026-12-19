@@ -545,9 +545,10 @@ const Smoking_Simulator::CpdSwitchTables& Smoking_Simulator::GetCpdSwitchTables(
 
 void Smoking_Simulator::CalcCigarettesPerDaySwitch() {
    const long nColumns = gwNumSmokingGrps;
-   // Unusual inputs (no CPD groups, non-smoker, initiation outside the CPD table) keep the
-   // original per-person routine and its error handling.
-   if (nColumns <= 0 || gwPersonsInitAge == -999 ||
+   // Unusual inputs (no CPD groups, more groups than cpd_lookup maps, non-smoker, initiation
+   // outside the CPD table) keep the original per-person routine and its error handling. The
+   // group cap also bounds the cache, whose size grows with groups^2.
+   if (nColumns <= 0 || nColumns > 6 || gwPersonsInitAge == -999 ||
        gwPersonsInitAge < gwCpdMinAge || gwPersonsInitAge > gwCpdMaxAge) {
       CalcCigarettesPerDaySwitchUncached();
       return;
