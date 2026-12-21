@@ -2837,6 +2837,8 @@ void WriteRunInfoTag(FILE* pOutStream, const char* sVersion, const char* sInitia
       WriteToFile(pOutStream,"<CESS_PRNG_SEED>%s</CESS_PRNG_SEED>\n", sCessSeed);
       WriteToFile(pOutStream,"<MORTALITY_PRNG_SEED>%s</MORTALITY_PRNG_SEED>\n", sMortalitySeed);
       WriteToFile(pOutStream,"<MISC_PRNG_SEED>%s</MISC_PRNG_SEED>\n", sMiscSeed);
+   } else if (strcmp(sRNGStrategy, "Xoshiro256") == 0) {
+      WriteToFile(pOutStream,"<XOSHIRO_SEED>%s</XOSHIRO_SEED>\n", sRngStreamSeed);
    } else {
       WriteToFile(pOutStream,"<RNGSTREAM_SEED>%s</RNGSTREAM_SEED>\n", sRngStreamSeed);
    }
