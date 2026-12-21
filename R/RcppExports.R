@@ -21,7 +21,7 @@
 #' @field cpd_filename Set or get the cpd filename
 #' @field immediate_cessation_year Set or get Immediate Cessation Year; If 0, no immediate cessation
 #' @field mt_seeds Set or get MersenneTwister seeds. Must be a numeric vector of exactly 4 values (one for each stream: initiation, cessation, life table, individual). If not set, default seeds are used. Only used when rng_strategy is "MersenneTwister".
-#' @field legacy_rng_streams Logical, RngStream only. FALSE (default): each person draws from their own MRG32k3a substreams (common random numbers), so results do not depend on segment or thread count and a scenario change leaves unaffected people's draws unchanged. TRUE: the pre-7.1 shared per-segment streams with oversampling, which reproduce results from SmokingHistoryGenerator 7.0.0 and earlier (configs with config_version 1.0 load with TRUE). Ignored for MersenneTwister.
+#' @field legacy_rng_streams Logical, RngStream only: setting TRUE with any other rng_strategy is an error, and switching rng_strategy away from 'RngStream' resets it to FALSE. FALSE (default): each person draws from their own MRG32k3a substreams (common random numbers), so results do not depend on segment or thread count and a scenario change leaves unaffected people's draws unchanged. TRUE: the pre-7.1 shared per-segment streams with oversampling, which reproduce results from SmokingHistoryGenerator 7.0.0 and earlier (RngStream configs with config_version 1.0 load with TRUE).
 #' @field rngstream_seed Set or get RngStream seed. Must be a numeric vector of exactly 6 values (a single seed vector that generates 4 substreams, one for each stream: initiation, cessation, life table, individual). If not set, default seed is used. Only used when rng_strategy is "RngStream".
 NULL
 

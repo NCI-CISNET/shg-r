@@ -114,3 +114,28 @@ test_that("shg_apply_config treats unversioned lists as current and 1.0 as legac
   shg_apply_config(shg, list(config_version = "1.0", rng_strategy = "RngStream"))
   expect_true(shg$legacy_rng_streams)
 })
+
+test_that("legacy_rng_streams only applies to RngStream", {
+  shg <- new(SHGInterface)
+  shg$num_threads <- 1
+  shg$number_of_segments <- 1
+  shg$legacy_rng_streams <- TRUE
+  expect_message(shg$rng_strategy <- "MersenneTwister", "Resetting legacy_rng_streams to FALSE")
+  expect_false(shg$legacy_rng_streams)
+  expect_error(shg$legacy_rng_streams <- TRUE, "only applies to rng_strategy 'RngStream'")
+  shg$legacy_rng_streams <- FALSE
+  expect_false(shg$legacy_rng_streams)
+
+  # A 1.0 MersenneTwister config loads without turning the flag on.
+  mt <- new(SHGInterface)
+  mt$useConfig(list(
+    config_version = "1.0", rng_strategy = "MersenneTwister",
+    num_threads = 1, number_of_segments = 1
+  ))
+  expect_equal(mt$rng_strategy, "MersenneTwister")
+  expect_false(mt$legacy_rng_streams)
+  expect_error(
+    mt$useConfig(list(rng_strategy = "MersenneTwister", legacy_rng_streams = TRUE)),
+    "only applies"
+  )
+})

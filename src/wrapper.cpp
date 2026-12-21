@@ -137,7 +137,7 @@ inline void append_int(std::string& s, int val) {
 //' @field cpd_filename Set or get the cpd filename
 //' @field immediate_cessation_year Set or get Immediate Cessation Year; If 0, no immediate cessation
 //' @field mt_seeds Set or get MersenneTwister seeds. Must be a numeric vector of exactly 4 values (one for each stream: initiation, cessation, life table, individual). If not set, default seeds are used. Only used when rng_strategy is "MersenneTwister".
-//' @field legacy_rng_streams Logical, RngStream only. FALSE (default): each person draws from their own MRG32k3a substreams (common random numbers), so results do not depend on segment or thread count and a scenario change leaves unaffected people's draws unchanged. TRUE: the pre-7.1 shared per-segment streams with oversampling, which reproduce results from SmokingHistoryGenerator 7.0.0 and earlier (configs with config_version 1.0 load with TRUE). Ignored for MersenneTwister.
+//' @field legacy_rng_streams Logical, RngStream only: setting TRUE with any other rng_strategy is an error, and switching rng_strategy away from 'RngStream' resets it to FALSE. FALSE (default): each person draws from their own MRG32k3a substreams (common random numbers), so results do not depend on segment or thread count and a scenario change leaves unaffected people's draws unchanged. TRUE: the pre-7.1 shared per-segment streams with oversampling, which reproduce results from SmokingHistoryGenerator 7.0.0 and earlier (RngStream configs with config_version 1.0 load with TRUE).
 //' @field rngstream_seed Set or get RngStream seed. Must be a numeric vector of exactly 6 values (a single seed vector that generates 4 substreams, one for each stream: initiation, cessation, life table, individual). If not set, default seed is used. Only used when rng_strategy is "RngStream".
 
 SHGInterface::SHGInterface() {
@@ -247,7 +247,22 @@ void SHGInterface::set_rng_strategy(string strategy) {
       }
    }
    
+   // legacy_rng_streams only applies to RngStream (informational: not a warning)
+   if (strategy != "RngStream" && legacy_rng_streams) {
+      Rcpp::Function rl_message("message");
+      rl_message("Resetting legacy_rng_streams to FALSE: it only applies to rng_strategy 'RngStream'.");
+      legacy_rng_streams = false;
+   }
+
    rng_strategy = strategy;
+}
+
+void SHGInterface::set_legacy_rng_streams(bool v) {
+   if (v && rng_strategy != "RngStream") {
+      Rcpp::stop("legacy_rng_streams = TRUE only applies to rng_strategy 'RngStream' (current: '" +
+                 rng_strategy + "').");
+   }
+   legacy_rng_streams = v;
 }
 
 void SHGInterface::set_number_of_segments(int n) {
@@ -1638,7 +1653,7 @@ void SHGInterface::useConfig(Rcpp::List config) {
    }
    if (config.containsElementNamed("legacy_rng_streams")) {
       set_legacy_rng_streams(Rcpp::as<bool>(config["legacy_rng_streams"]));
-   } else if (pre_crn_config) {
+   } else if (pre_crn_config && rng_strategy == "RngStream") {
       set_legacy_rng_streams(true);
    }
 
@@ -1852,7 +1867,7 @@ RCPP_MODULE(SmokingSimulator) {
        .property("number_of_segments", &SHGInterface::get_number_of_segments, &SHGInterface::set_number_of_segments,"Number of segments to use for simulation. -1 = auto, 1 = single, N = N segments")
        .property("num_threads", &SHGInterface::get_num_threads, &SHGInterface::set_num_threads, "Thread count: -1 = auto (all cores), 1 = single-threaded, N = N threads")
        .property("rng_strategy", &SHGInterface::get_rng_strategy, &SHGInterface::set_rng_strategy, "'RngStream' for MRG32k3a (default) or 'MersenneTwister' for Mersenne Twister")
-       .property("legacy_rng_streams", &SHGInterface::get_legacy_rng_streams, &SHGInterface::set_legacy_rng_streams, "RngStream only. FALSE (default) = per-person substreams (common random numbers); TRUE = pre-7.1 shared streams for reproducing older results")
+       .property("legacy_rng_streams", &SHGInterface::get_legacy_rng_streams, &SHGInterface::set_legacy_rng_streams, "RngStream only (TRUE is an error with other strategies). FALSE (default) = per-person substreams (common random numbers); TRUE = pre-7.1 shared streams for reproducing older results")
        .property("cpd_format", &SHGInterface::get_cpd_format, &SHGInterface::set_cpd_format, "CPD output format: 'none' (fastest), 'sparse' (default, values only), 'legacy' (age (value) pairs for backwards compatibility)")
        .property("output_file", &SHGInterface::get_output_file, &SHGInterface::set_output_file, "Output file path. Empty = return DataFrame (default); set path = write CSV to disk like CLI")
        .property("input_data_folder", &SHGInterface::get_input_data_folder, &SHGInterface::set_input_data_folder, "Set or get the base folder for input data files. The individual file names are hardcoded for simplicity.")
