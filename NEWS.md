@@ -50,6 +50,19 @@
 - An `SHGInterface` object now keeps the input tables it loaded and reuses them on later calls (`runSimFromFixedValues()`, `runSimFromDataFrame()`, `get_data_shape()`) while the four input paths and each file's size and modification time stay the same. Changing `input_data_folder` or a file name, or editing a file, loads the tables again.
 - This removes the fixed cost of about 0.05 s from every call after the first, which matters for loops of many runs on one object (calibration, scenario sweeps). 1M people, `cpd_format = "runs"`, repeated calls on one object: `RngStream` 0.14 s → 0.09 s and `Xoshiro256` 0.12 s → 0.07 s at 10 threads; a 1,000-person run takes 0.001 s instead of 0.046 s. A new object, or the first call, costs the same as before.
 
+### Faster inverse-CDF event ages (identical output)
+
+- With per-person streams, the initiation age, the cessation age and the never-smoker part of mortality are now found by binary search in precomputed survival rows instead of a year-by-year walk. Each row (by race, sex, birth year and start age) is built once per thread with the same products as the walk, so results are bit-identical. The per-year walk is still used for current- and former-smoker mortality and CPD, whose survival depends on the person's own history. Shared streams (`legacy_rng_streams = TRUE`, `MersenneTwister`) are unchanged.
+- The per-person `RngStream` substream jump now reduces each matrix row once instead of once per product (exact integer arithmetic, same numbers).
+- Timings for 1M people, `cpd_format = "runs"`, same setup as above:
+
+  | Strategy | Threads | 7.2.0 inverse CDF | Now, new object | Now, repeated calls on one object |
+  |---|---|---|---|---|
+  | `RngStream` (default) | 1 | 0.68 s | 0.40 s | 0.35 s |
+  | `RngStream` (default) | 10 | 0.14 s | 0.10 s | 0.05 s |
+  | `Xoshiro256` | 1 | 0.50 s | 0.33 s | 0.28 s |
+  | `Xoshiro256` | 10 | 0.12 s | 0.09 s | 0.04 s |
+
 ## 7.1.0 (unreleased)
 
 ### Common random numbers (RngStream default changes results)
