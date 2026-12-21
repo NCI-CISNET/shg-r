@@ -256,6 +256,15 @@ head(sim$cpd)
 long <- shg_expand_cpd_runs(sim)  # person, age, cpd_category, cigarettes_per_day
 ```
 
+`shg_join_cpd_runs()` joins the two tables into one data frame, for analysis or `write.csv()`. Everyone keeps their row; never smokers get `NA` in the CPD columns unless `keep_never_smokers = FALSE`:
+
+```r
+runs <- shg_join_cpd_runs(sim)            # one row per run, with the person's columns
+years <- shg_join_cpd_runs(sim, "years")  # one row per person and smoking age
+old <- shg_join_cpd_runs(sim, "sparse")   # same as cpd_format = "sparse"
+write.csv(runs, "histories.csv", row.names = FALSE)
+```
+
 ## File Output Mode
 
 For CLI-like performance, you can write rows directly to disk. With the bundled return form, the in-memory object still includes configs and audit metadata, but not the full simulated row set (to conserve memory):

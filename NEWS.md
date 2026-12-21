@@ -13,6 +13,7 @@
 ### CPD runs output and faster simulations
 
 - New `cpd_format = "runs"` returns `list(people, cpd)`. `people` is the usual data frame without the `cigarettes_per_day` column. `cpd` has one row per run of consecutive ages in one CPD category (`person`, `start_age`, `end_age`, `cpd_category`, where categories 1 to 6 stand for 3, 10, 20, 30, 40 and 60 cigarettes per day). Smokers average about two runs each, so this is much smaller than one value per year. It is also nearly as fast as `cpd_format = "none"`, because worker threads build the runs and no R string is created per smoker. `shg_expand_cpd_runs()` expands the runs to one row per person and age. `"sparse"` stays the default.
+- New `shg_join_cpd_runs()` puts a `"runs"` result back into one data frame, ready to analyse or write to CSV: `shape = "runs"` (default; one row per run with the person's columns), `"years"` (one row per person and smoking age) or `"sparse"` (one row per person with the CPD string, identical to `cpd_format = "sparse"`). Never smokers get one row with `NA` CPD columns unless `keep_never_smokers = FALSE`.
 - Faster runs with identical output (all golden-output tests unchanged):
   - With per-person streams (`RngStream` by default, and `Xoshiro256`), CPD draws stop at the last age that is output instead of continuing to age 99. Later draws come from the person's own streams and were never used.
   - The per-person `RngStream` generator refills 8 draws at a time instead of 16, wasting fewer draws at the end of each person's streams.
