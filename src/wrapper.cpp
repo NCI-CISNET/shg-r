@@ -49,6 +49,7 @@
 
 #include "wrapper.h"
 #include "smoking_sim.h"
+#include "rng_per_person.h"
 #include "sim_exception.h"
 #include "version.h"
 
@@ -136,6 +137,7 @@ inline void append_int(std::string& s, int val) {
 //' @field cpd_filename Set or get the cpd filename
 //' @field immediate_cessation_year Set or get Immediate Cessation Year; If 0, no immediate cessation
 //' @field mt_seeds Set or get MersenneTwister seeds. Must be a numeric vector of exactly 4 values (one for each stream: initiation, cessation, life table, individual). If not set, default seeds are used. Only used when rng_strategy is "MersenneTwister".
+//' @field legacy_rng_streams Logical, RngStream only: setting TRUE with any other rng_strategy is an error, and switching rng_strategy away from 'RngStream' resets it to FALSE. FALSE (default): each person draws from their own MRG32k3a substreams (common random numbers), so results do not depend on segment or thread count and a scenario change leaves unaffected people's draws unchanged. TRUE: the pre-7.1 shared per-segment streams with oversampling, which reproduce results from SmokingHistoryGenerator 7.0.0 and earlier (RngStream configs with config_version 1.0 load with TRUE).
 //' @field rngstream_seed Set or get RngStream seed. Must be a numeric vector of exactly 6 values (a single seed vector that generates 4 substreams, one for each stream: initiation, cessation, life table, individual). If not set, default seed is used. Only used when rng_strategy is "RngStream".
 
 SHGInterface::SHGInterface() {
@@ -165,6 +167,7 @@ void SHGInterface::reset_to_factory_defaults() {
    number_of_segments = -1;
    num_threads = -1;
    rng_strategy = "RngStream";
+   legacy_rng_streams = false;
    cpd_format = "sparse";
    output_file.clear();
    mt_seeds.clear();
@@ -244,7 +247,22 @@ void SHGInterface::set_rng_strategy(string strategy) {
       }
    }
    
+   // legacy_rng_streams only applies to RngStream (informational: not a warning)
+   if (strategy != "RngStream" && legacy_rng_streams) {
+      Rcpp::Function rl_message("message");
+      rl_message("Resetting legacy_rng_streams to FALSE: it only applies to rng_strategy 'RngStream'.");
+      legacy_rng_streams = false;
+   }
+
    rng_strategy = strategy;
+}
+
+void SHGInterface::set_legacy_rng_streams(bool v) {
+   if (v && rng_strategy != "RngStream") {
+      Rcpp::stop("legacy_rng_streams = TRUE only applies to rng_strategy 'RngStream' (current: '" +
+                 rng_strategy + "').");
+   }
+   legacy_rng_streams = v;
 }
 
 void SHGInterface::set_number_of_segments(int n) {
@@ -630,7 +648,8 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
          if (effectiveSegments < 1) effectiveSegments = 1;
          Rcpp::Rcout << "  [INFO] Auto-calculated number_of_segments=" << effectiveSegments 
                      << " (cores=" << numCores << ", repeat=" << repeat << ")\n";
-         Rcpp::Rcout << "  [INFO] For exact reproduction, set: shg$number_of_segments <- " << effectiveSegments << "\n";
+         if (legacy_rng_streams)
+            Rcpp::Rcout << "  [INFO] For exact reproduction, set: shg$number_of_segments <- " << effectiveSegments << "\n";
       } else {
          effectiveSegments = 1;  // Default to 1 if single-threaded or MersenneTwister
       }
@@ -1086,6 +1105,48 @@ bool SHGInterface::isValidDataFrame(Rcpp::DataFrame& dfPopulation) {
    return true;
 }
 
+RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int segmentNumber) {
+   // Throws std::runtime_error (not Rcpp::stop): this runs inside std::async workers.
+   if (rng_strategy == "MersenneTwister") {
+      qSimulator->gbSkipOversampling = false;  // MT: keep oversampling for backwards compatibility
+      if (mt_seeds.size() == 4) {
+         qSimulator->setRNGStrategy(new MersenneTwisterRNG(
+            mt_seed_to_engine_arg(mt_seeds[0]),
+            mt_seed_to_engine_arg(mt_seeds[1]),
+            mt_seed_to_engine_arg(mt_seeds[2]),
+            mt_seed_to_engine_arg(mt_seeds[3])));
+      } else {
+         qSimulator->setRNGStrategy(new MersenneTwisterRNG(1898587603, 1468371936, 1551308340, 1590227640));
+      }
+      qSimulator->incrementSubstreams(segmentNumber);
+      return nullptr;
+   }
+   if (rng_strategy != "RngStream")
+      throw std::runtime_error("Invalid RNG strategy or strategy not yet implemented");
+
+   unsigned long seed_array[6];
+   bool haveSeed = rngstream_seed.size() == 6;
+   if (haveSeed)
+      for (int i = 0; i < 6; i++) seed_array[i] = rngstream_seed[i];
+
+   if (!legacy_rng_streams) {
+      // Per-person substreams: each person's draws depend only on the seed and their index,
+      // so oversampling (which only decorrelated shared streams) is unnecessary.
+      qSimulator->gbSkipOversampling = true;
+      PerPersonRngStreamRNG* rng = new PerPersonRngStreamRNG(haveSeed ? seed_array : nullptr);
+      qSimulator->setRNGStrategy(rng);
+      return rng;
+   }
+
+   // Legacy: match CLI RunWebVersion / parallel main.cpp (BufferedRngStreamRNG per segment,
+   // OversamplePRNGs each person; buffer preserves the MRG32k3a sequence).
+   qSimulator->gbSkipOversampling = false;
+   RngStreamRNG* baseRng = haveSeed ? new RngStreamRNG(seed_array) : new RngStreamRNG();
+   qSimulator->setRNGStrategy(new BufferedRngStreamRNG(baseRng, 10000, true));
+   qSimulator->incrementSubstreams(segmentNumber);
+   return nullptr;
+}
+
 void SHGInterface::runSimSegment(int repeat,
                               vector<short>& wRaces,
                               vector<short>& wSexes,
@@ -1111,44 +1172,10 @@ void SHGInterface::runSimSegment(int repeat,
    
    qSimulator->gbSkipValidation = true;     // Skip input validation (inputs pre-validated by R)
 
-   // Set RNG strategy with user-specified seeds or defaults.
-   // Match CLI: default gbSkipOversampling (oversampling ON). For RngStream, parallel
-   // main.cpp uses BufferedRngStreamRNG(base, 10000, true) per segment — use the same here
-   // so multi-segment R matches the CLI segment workers (buffer preserves MRG32k3a sequence).
-   if (rng_strategy == "MersenneTwister") {
-      qSimulator->gbSkipOversampling = false;  // MT: keep oversampling for backwards compatibility
-      if (mt_seeds.size() == 4) {
-         qSimulator->setRNGStrategy(new MersenneTwisterRNG(
-            mt_seed_to_engine_arg(mt_seeds[0]),
-            mt_seed_to_engine_arg(mt_seeds[1]),
-            mt_seed_to_engine_arg(mt_seeds[2]),
-            mt_seed_to_engine_arg(mt_seeds[3])));
-      } else {
-         qSimulator->setRNGStrategy(new MersenneTwisterRNG(1898587603, 1468371936, 1551308340, 1590227640));
-      }
-   }
-   else if (rng_strategy == "RngStream") {
-      qSimulator->gbSkipOversampling = false;  // align with CLI RunWebVersion (OversamplePRNGs each person)
-      RngStreamRNG* baseRng;
-      if (rngstream_seed.size() == 6) {
-         unsigned long seed_array[6];
-         for (int i = 0; i < 6; i++) {
-            seed_array[i] = rngstream_seed[i];
-         }
-         baseRng = new RngStreamRNG(seed_array);
-      } else {
-         baseRng = new RngStreamRNG();
-      }
-      BufferedRngStreamRNG* bufferedRng = new BufferedRngStreamRNG(baseRng, 10000, true);
-      qSimulator->setRNGStrategy(bufferedRng);
-   }
-   else
-      Rcpp::stop("Invalid RNG strategy or strategy not yet implemented");
-
-   // Segment index for RNG: with the same per-segment counts as main.cpp (repsPerSegment +
-   // (seg < remainder), cumulative offset), offset/repeat equals the segment index (integer div).
+   // Segment index: with main.cpp's per-segment counts (repsPerSegment + (seg < remainder)),
+   // offset/repeat equals the segment index (integer division). Used by legacy streams only.
    int segment_number = offset / repeat;
-   qSimulator->incrementSubstreams(segment_number);
+   RNG_Strategy* perPersonRng = setupRNGStrategy(qSimulator.get(), segment_number);
 
    // Pre-check cpd_format to avoid per-iteration string comparison
    bool needCpd = (cpd_format != "none");
@@ -1157,6 +1184,7 @@ void SHGInterface::runSimSegment(int repeat,
    for (int j = 0; j < repeat; j++)
    {
       int k = offset + j;
+      if (perPersonRng) perPersonRng->beginPerson(k);
       qSimulator->RunSimulationSingle(wRaces[k], wSexes[k], wDateBirths[k], pOutStream);
 
       sPersonsInitAge = qSimulator->GetPersonsInitAge();
@@ -1237,40 +1265,12 @@ void SHGInterface::runSimSegmentToFile(int repeat,
       new Smoking_Simulator(pSharedData, wOutputType, immediate_cessation_year));
    qSimulator->gbSkipValidation = true;
    
-   // Set RNG strategy (match RunWebVersion / CLI; see runSimSegment)
-   if (rng_strategy == "MersenneTwister") {
-      qSimulator->gbSkipOversampling = false;  // MT: keep oversampling for backwards compatibility
-      if (mt_seeds.size() == 4) {
-         qSimulator->setRNGStrategy(new MersenneTwisterRNG(
-            mt_seed_to_engine_arg(mt_seeds[0]),
-            mt_seed_to_engine_arg(mt_seeds[1]),
-            mt_seed_to_engine_arg(mt_seeds[2]),
-            mt_seed_to_engine_arg(mt_seeds[3])));
-      } else {
-         qSimulator->setRNGStrategy(new MersenneTwisterRNG(1898587603, 1468371936, 1551308340, 1590227640));
-      }
-   } else if (rng_strategy == "RngStream") {
-      qSimulator->gbSkipOversampling = false;  // align with CLI RunWebVersion
-      RngStreamRNG* baseRng;
-      if (rngstream_seed.size() == 6) {
-         unsigned long seed_array[6];
-         for (int i = 0; i < 6; i++) {
-            seed_array[i] = rngstream_seed[i];
-         }
-         baseRng = new RngStreamRNG(seed_array);
-      } else {
-         baseRng = new RngStreamRNG();
-      }
-      BufferedRngStreamRNG* bufferedRng = new BufferedRngStreamRNG(baseRng, 10000, true);
-      qSimulator->setRNGStrategy(bufferedRng);
-   }
-   
-   // Advance RNG substreams for this segment
-   qSimulator->incrementSubstreams(segmentNumber);
-   
+   RNG_Strategy* perPersonRng = setupRNGStrategy(qSimulator.get(), segmentNumber);
+
    // Run simulations and write each individual using CLI's WriteAsData (DRY)
    for (int j = 0; j < repeat; j++) {
       int k = offset + j;
+      if (perPersonRng) perPersonRng->beginPerson(k);
       qSimulator->RunSimulationSingle(wRaces[k], wSexes[k], wYearBirths[k], pOutFile);
    }
    
@@ -1399,10 +1399,11 @@ Rcpp::List SHGInterface::buildConfig(bool debug, bool use_effective_runtime, boo
    Rcpp::List config;
    
    // Config version for future compatibility
-   config["config_version"] = "1.0";
+   config["config_version"] = SHG_CONFIG_VERSION;
    
   // Basic configuration
   config["rng_strategy"] = rng_strategy;
+  config["legacy_rng_streams"] = legacy_rng_streams;
   const bool use_effective = use_effective_runtime && has_effective_runtime_config_;
   config["number_of_segments"] = use_effective ? last_effective_number_of_segments_ : number_of_segments;
   // Reproducibility export (getReproConfig): omit num_threads — outcomes must not depend on
@@ -1608,11 +1609,18 @@ void SHGInterface::useConfig(Rcpp::List config) {
    last_effective_num_threads_ = -1;
 
    // Validate config_version when provided (missing is treated as current format).
+   // Version 1.0 predates per-person RNG substreams: without an explicit
+   // legacy_rng_streams it must reproduce the old shared-stream results.
+   bool pre_crn_config = false;
    if (config.containsElementNamed("config_version")) {
       std::string config_ver = Rcpp::as<std::string>(config["config_version"]);
-      if (config_ver != "1.0") {
+      if (config_ver == "1.0") {
+         pre_crn_config = true;
+      } else if (config_ver != SHG_CONFIG_VERSION) {
          Rcpp::Function warning("warning");
-         warning("Config version " + config_ver + " may not be fully supported. Current version is 1.0.", Rcpp::Named("call.") = false);
+         warning("Config version " + config_ver + " may not be fully supported. Current version is " +
+                    std::string(SHG_CONFIG_VERSION) + ".",
+                 Rcpp::Named("call.") = false);
       }
    }
    
@@ -1642,6 +1650,11 @@ void SHGInterface::useConfig(Rcpp::List config) {
    }
    if (config.containsElementNamed("rng_strategy")) {
       set_rng_strategy(Rcpp::as<std::string>(config["rng_strategy"]));
+   }
+   if (config.containsElementNamed("legacy_rng_streams")) {
+      set_legacy_rng_streams(Rcpp::as<bool>(config["legacy_rng_streams"]));
+   } else if (pre_crn_config && rng_strategy == "RngStream") {
+      set_legacy_rng_streams(true);
    }
 
    // Set seeds if provided (after rng_strategy; seed setters depend on strategy)
@@ -1777,7 +1790,7 @@ void SHGInterface::useConfig(Rcpp::List config) {
   
   // Warn about unknown fields (but allow for future compatibility)
    std::vector<std::string> known_fields = {
-    "config_version", "rng_strategy", "number_of_segments", "num_threads", "run_multi_threaded",
+    "config_version", "rng_strategy", "legacy_rng_streams", "number_of_segments", "num_threads", "run_multi_threaded",
     "seeds", "input_data_folder", "output_file", "initiation_filename", "cessation_filename",
     "mortality_filename", "cpd_filename", "immediate_cessation_year",
     "cohort_year", "repeat", "race", "sex", "timestamp",
@@ -1854,6 +1867,7 @@ RCPP_MODULE(SmokingSimulator) {
        .property("number_of_segments", &SHGInterface::get_number_of_segments, &SHGInterface::set_number_of_segments,"Number of segments to use for simulation. -1 = auto, 1 = single, N = N segments")
        .property("num_threads", &SHGInterface::get_num_threads, &SHGInterface::set_num_threads, "Thread count: -1 = auto (all cores), 1 = single-threaded, N = N threads")
        .property("rng_strategy", &SHGInterface::get_rng_strategy, &SHGInterface::set_rng_strategy, "'RngStream' for MRG32k3a (default) or 'MersenneTwister' for Mersenne Twister")
+       .property("legacy_rng_streams", &SHGInterface::get_legacy_rng_streams, &SHGInterface::set_legacy_rng_streams, "RngStream only (TRUE is an error with other strategies). FALSE (default) = per-person substreams (common random numbers); TRUE = pre-7.1 shared streams for reproducing older results")
        .property("cpd_format", &SHGInterface::get_cpd_format, &SHGInterface::set_cpd_format, "CPD output format: 'none' (fastest), 'sparse' (default, values only), 'legacy' (age (value) pairs for backwards compatibility)")
        .property("output_file", &SHGInterface::get_output_file, &SHGInterface::set_output_file, "Output file path. Empty = return DataFrame (default); set path = write CSV to disk like CLI")
        .property("input_data_folder", &SHGInterface::get_input_data_folder, &SHGInterface::set_input_data_folder, "Set or get the base folder for input data files. The individual file names are hardcoded for simplicity.")

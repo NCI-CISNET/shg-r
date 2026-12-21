@@ -1,18 +1,34 @@
 # SmokingHistoryGenerator
 
-## 7.0.0 (unreleased)
+## 7.1.0 (unreleased)
+
+### Common random numbers (RngStream default changes results)
+
+- `RngStream` runs now give each person their own MRG32k3a substreams (person `k`, stream `s` uses substream `4k + s` of the seed). Results no longer depend on `number_of_segments` or `num_threads`, and a scenario change (for example `immediate_cessation_year`) leaves the random draws of people it does not affect unchanged, so scenario comparisons have much lower Monte Carlo noise.
+- **Results differ from earlier releases for the same seed.** Set `shg$legacy_rng_streams <- TRUE` (or `legacy_rng_streams: true` in a config) to use the pre-7.1 shared per-segment streams and reproduce results from 7.0.0 and earlier exactly. `MersenneTwister` and `LegacyRunWebVersion()` are unchanged.
+- `legacy_rng_streams` applies only to `rng_strategy = "RngStream"`: setting it to `TRUE` with another strategy is an error, and switching away from `RngStream` resets it to `FALSE` with a message.
+- Config lists from `getConfig()` are now `config_version` `1.1` and include `legacy_rng_streams`. Saved `1.0` `RngStream` configs without the key load with `legacy_rng_streams = TRUE`, so they still reproduce their original results.
+- Engine build id is now `6.6.0`.
+
+### Performance
+
+- Simulations are faster. With `legacy_rng_streams = TRUE`, output is bit-identical to 7.0.0. The default per-person streams run at the same speed as the legacy streams on all cores and up to about 10% slower single-threaded. Averaged over birth cohorts 1900–2020 (1M people, NHIS-2018 inputs, 12-core Apple M-series): 8.8 s → 2.0 s single-threaded (about 4.4×) and 1.43 s → 0.52 s on all cores (about 2.8×).
+  - CPD switching tables are built once per race/sex/cohort stratum instead of per person.
+  - `RngStream` uses exact integer MRG32k3a arithmetic and fills its buffer in batches.
+  - `pow(years_since_cessation, B3)` in former-smoker mortality is tabulated.
+- New golden-output tests guard against unintended result changes in both RNG modes.
+
+### Bug fixes
+
+- `rngstream_seed` now rejects values the MRG32k3a generator cannot use (non-finite, negative, fractional or out-of-range values, or an all-zero triple) instead of overflowing.
+- In-memory multi-segment runs no longer leak their simulators (about 20 MB per 100k-person run with 50 segments).
+- Parameter sets with more than 6 smoking-intensity groups fall back to the per-person CPD routine instead of the CPD cache.
+
+## 7.0.0
 
 ### Version numbering
 
 - Package releases now use standard R semver (starting at `7.0.0`). The former `{CLI engine}-{R wrapper}` form (e.g. `6.5.3-1.0.1` on CRAN) is retired.
-
-### Performance
-
-- Simulations are faster with bit-identical output. Averaged over birth cohorts 1900–2020 (1M people, NHIS-2018 inputs, 12-core Apple M-series): 8.8 s → 2.0 s single-threaded (about 4.4×) and 1.43 s → 0.52 s on all cores (about 2.8×).
-  - CPD switching tables are built once per race/sex/cohort stratum instead of per person.
-  - `RngStream` uses exact integer MRG32k3a arithmetic and fills its buffer in batches.
-  - `pow(years_since_cessation, B3)` in former-smoker mortality is tabulated.
-- New golden-output test guards against unintended result changes.
 
 ### Memory safety (CRAN gcc-ASAN / valgrind)
 
