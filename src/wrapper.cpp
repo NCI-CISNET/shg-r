@@ -125,7 +125,7 @@ inline void append_int(std::string& s, int val) {
 //' @description The SHG Interface class provides an Rcpp interface to the Smoking History Generator (SHG)
 //' @field number_of_segments Number of segments to use for simulation. Use -1 for auto-calculation (default), 1 for single segment, or N > 1 for explicit segment count. Auto-calculation uses: min(cores * 10, repeat / 1000). Note: MersenneTwister RNG is restricted to 1 segment.
 //' @field num_threads Thread count: -1 = auto (all cores, multi-threaded), 1 = single-threaded, N = use N threads. Default: -1. Note: MersenneTwister RNG requires num_threads = 1.
-//' @field rng_strategy 'RngStream' for MRG32k3a (default) or 'MersenneTwister' for Mersenne Twister RNG. 'RngStream' is recommended for reproducibility especially with multi-threaded simulations. Note: MersenneTwister RNG is restricted to single-segment, non-parallel execution due to limitations in maintaining IID properties across segments.
+//' @field rng_strategy 'RngStream' for MRG32k3a (default), 'Xoshiro256' for xoshiro256++, or 'MersenneTwister' for Mersenne Twister RNG. 'RngStream' is recommended for reproducibility especially with multi-threaded simulations. 'Xoshiro256' (opt-in) gives each person their own streams like RngStream and runs about twice as fast, but its streams are seeded by hashing rather than proven disjoint (see xoshiro_seed). Note: MersenneTwister RNG is restricted to single-segment, non-parallel execution due to limitations in maintaining IID properties across segments.
 //' @field input_data_folder Set or get the base folder for input data files
 //' @field initiation_filename Set or get the initiation filename
 //' @field cessation_filename Set or get the cessation filename
@@ -137,8 +137,9 @@ inline void append_int(std::string& s, int val) {
 //' @field cpd_filename Set or get the cpd filename
 //' @field immediate_cessation_year Set or get Immediate Cessation Year; If 0, no immediate cessation
 //' @field mt_seeds Set or get MersenneTwister seeds. Must be a numeric vector of exactly 4 values (one for each stream: initiation, cessation, life table, individual). If not set, default seeds are used. Only used when rng_strategy is "MersenneTwister".
-//' @field legacy_rng_streams Logical, RngStream only. FALSE (default): each person draws from their own MRG32k3a substreams (common random numbers), so results do not depend on segment or thread count and a scenario change leaves unaffected people's draws unchanged. TRUE: the pre-7.1 shared per-segment streams with oversampling, which reproduce results from SmokingHistoryGenerator 7.0.0 and earlier (configs with config_version 1.0 load with TRUE). Ignored for MersenneTwister.
+//' @field legacy_rng_streams Logical, RngStream only (Xoshiro256 always uses per-person streams). FALSE (default): each person draws from their own MRG32k3a substreams (common random numbers), so results do not depend on segment or thread count and a scenario change leaves unaffected people's draws unchanged. TRUE: the pre-7.1 shared per-segment streams with oversampling, which reproduce results from SmokingHistoryGenerator 7.0.0 and earlier (configs with config_version 1.0 load with TRUE). Ignored for MersenneTwister.
 //' @field rngstream_seed Set or get RngStream seed. Must be a numeric vector of exactly 6 values (a single seed vector that generates 4 substreams, one for each stream: initiation, cessation, life table, individual). If not set, default seed is used. Only used when rng_strategy is "RngStream".
+//' @field xoshiro_seed Set or get the Xoshiro256 seed: a single whole number in [0, 2^53) (default 12345). Only used when rng_strategy is "Xoshiro256". Person k's four streams (initiation, cessation, life table, individual) start from consecutive outputs of a SplitMix64 sequence keyed by this seed, so every stream starts from a different 256-bit state and runs are identical for any segment or thread count. Unlike RngStream substreams, the streams are not proven non-overlapping; with a period of 2^256 and a few hundred draws per stream, the chance of any overlap is negligible (below 1e-50 even for 10 billion people).
 
 SHGInterface::SHGInterface() {
    // For now there is no initialize needed;
@@ -172,6 +173,7 @@ void SHGInterface::reset_to_factory_defaults() {
    output_file.clear();
    mt_seeds.clear();
    rngstream_seed.clear();
+   xoshiro_seed = 12345;
    has_effective_runtime_config_ = false;
    last_effective_number_of_segments_ = -1;
    last_effective_num_threads_ = -1;
@@ -229,8 +231,8 @@ std::string SHGInterface::get_params_cache_dir() {
 }
 
 void SHGInterface::set_rng_strategy(string strategy) {
-   if (strategy != "MersenneTwister" && strategy != "RngStream") {
-      Rcpp::stop("Invalid RNG strategy. Must be 'RngStream' or 'MersenneTwister'");
+   if (strategy != "MersenneTwister" && strategy != "RngStream" && strategy != "Xoshiro256") {
+      Rcpp::stop("Invalid RNG strategy. Must be 'RngStream', 'Xoshiro256' or 'MersenneTwister'");
    }
    
    // If switching to MersenneTwister, enforce restrictions (informational: not a warning)
@@ -358,6 +360,14 @@ void SHGInterface::set_rngstream_seed(Rcpp::NumericVector seed) {
    }
 }
 
+void SHGInterface::set_xoshiro_seed(double seed) {
+   // 2^53: every whole number below it is exact in a double, so R round-trips it.
+   if (!std::isfinite(seed) || seed < 0 || seed != std::floor(seed) || seed >= 9007199254740992.0) {
+      Rcpp::stop("xoshiro_seed must be a single whole number in [0, 2^53)");
+   }
+   xoshiro_seed = seed;
+}
+
 Rcpp::NumericVector SHGInterface::get_current_seeds() {
    if (rng_strategy == "MersenneTwister") {
       if (mt_seeds.size() == 4) {
@@ -369,6 +379,8 @@ Rcpp::NumericVector SHGInterface::get_current_seeds() {
          return get_rngstream_seed();
       }
       return Rcpp::NumericVector::create(12345, 12345, 12345, 12345, 12345, 12345);
+   } else if (rng_strategy == "Xoshiro256") {
+      return Rcpp::NumericVector::create(xoshiro_seed);
    } else {
       Rcpp::stop("Invalid RNG strategy. Cannot retrieve seeds for strategy: " + rng_strategy);
    }
@@ -383,6 +395,8 @@ void SHGInterface::reset_seeds_to_defaults() {
       // Default RngStream seed: c(12345, 12345, 12345, 12345, 12345, 12345)
       Rcpp::NumericVector default_seed = Rcpp::NumericVector::create(12345, 12345, 12345, 12345, 12345, 12345);
       set_rngstream_seed(default_seed);
+   } else if (rng_strategy == "Xoshiro256") {
+      xoshiro_seed = 12345;
    } else {
       Rcpp::stop("Invalid RNG strategy. Cannot reset seeds for strategy: " + rng_strategy);
    }
@@ -414,6 +428,9 @@ Rcpp::NumericVector SHGInterface::get_rng_state_fingerprint() {
       } else {
          qSimulator->setRNGStrategy(new RngStreamRNG());
       }
+   }
+   else if (rng_strategy == "Xoshiro256") {
+      qSimulator->setRNGStrategy(new PerPersonXoshiroRNG(static_cast<uint64_t>(xoshiro_seed)));
    }
    else {
       Rcpp::stop("Invalid RNG strategy. Cannot get fingerprint for strategy: " + rng_strategy);
@@ -617,10 +634,10 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
                    << std::flush;
    }
 
-   // Auto-calculate segments if -1 (auto) and using RngStream with multi-threading
+   // Auto-calculate segments if -1 (auto) and using a multi-segment RNG with multi-threading
    int effectiveSegments = number_of_segments;
    if (number_of_segments == -1) {
-      if (rng_strategy == "RngStream" && bMultiThreaded) {
+      if (rng_strategy != "MersenneTwister" && bMultiThreaded) {
          // Auto-calculate: min(cores * 10, repeat / 1000)
          int numCores = (num_threads == -1) ? std::thread::hardware_concurrency() : num_threads;
          if (numCores < 1) numCores = 1;
@@ -633,7 +650,7 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
          if (effectiveSegments < 1) effectiveSegments = 1;
          Rcpp::Rcout << "  [INFO] Auto-calculated number_of_segments=" << effectiveSegments 
                      << " (cores=" << numCores << ", repeat=" << repeat << ")\n";
-         if (legacy_rng_streams)
+         if (legacy_rng_streams && rng_strategy == "RngStream")
             Rcpp::Rcout << "  [INFO] For exact reproduction, set: shg$number_of_segments <- " << effectiveSegments << "\n";
       } else {
          effectiveSegments = 1;  // Default to 1 if single-threaded or MersenneTwister
@@ -1106,6 +1123,13 @@ RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int 
       qSimulator->incrementSubstreams(segmentNumber);
       return nullptr;
    }
+   if (rng_strategy == "Xoshiro256") {
+      // Always per-person streams; legacy_rng_streams does not apply.
+      qSimulator->gbSkipOversampling = true;
+      PerPersonXoshiroRNG* rng = new PerPersonXoshiroRNG(static_cast<uint64_t>(xoshiro_seed));
+      qSimulator->setRNGStrategy(rng);
+      return rng;
+   }
    if (rng_strategy != "RngStream")
       throw std::runtime_error("Invalid RNG strategy or strategy not yet implemented");
 
@@ -1284,6 +1308,8 @@ void SHGInterface::assembleSegmentFiles(const vector<string>& tempFiles, const s
          if (i > 0) seedStr += ",";
          seedStr += to_string(rngstream_seed[i]);
       }
+   } else if (rng_strategy == "Xoshiro256") {
+      seedStr = to_string(static_cast<unsigned long long>(xoshiro_seed));
    }
    
    // Build MT seeds as strings
@@ -1650,9 +1676,11 @@ void SHGInterface::useConfig(Rcpp::List config) {
             set_mt_seeds(seeds);
          } else if (rng_strategy == "RngStream" && seeds.size() == 6) {
             set_rngstream_seed(seeds);
+         } else if (rng_strategy == "Xoshiro256" && seeds.size() == 1) {
+            set_xoshiro_seed(seeds[0]);
          } else if (seeds.size() > 0) {
             Rcpp::Function warning("warning");
-            warning("Seeds provided but size doesn't match RNG strategy requirements. MersenneTwister requires 4 seeds, RngStream requires 6 seeds.", Rcpp::Named("call.") = false);
+            warning("Seeds provided but size doesn't match RNG strategy requirements. MersenneTwister requires 4 seeds, RngStream requires 6 seeds, Xoshiro256 requires 1 seed.", Rcpp::Named("call.") = false);
          }
       }
    }
@@ -1851,7 +1879,7 @@ RCPP_MODULE(SmokingSimulator) {
        .method("LegacyRunWebVersion", &SHGInterface::LegacyRunWebVersion, "Runs a simulation from a configuration file to produce results for a website (legacy)")
        .property("number_of_segments", &SHGInterface::get_number_of_segments, &SHGInterface::set_number_of_segments,"Number of segments to use for simulation. -1 = auto, 1 = single, N = N segments")
        .property("num_threads", &SHGInterface::get_num_threads, &SHGInterface::set_num_threads, "Thread count: -1 = auto (all cores), 1 = single-threaded, N = N threads")
-       .property("rng_strategy", &SHGInterface::get_rng_strategy, &SHGInterface::set_rng_strategy, "'RngStream' for MRG32k3a (default) or 'MersenneTwister' for Mersenne Twister")
+       .property("rng_strategy", &SHGInterface::get_rng_strategy, &SHGInterface::set_rng_strategy, "'RngStream' for MRG32k3a (default), 'Xoshiro256' for xoshiro256++ (opt-in, faster), or 'MersenneTwister' for Mersenne Twister")
        .property("legacy_rng_streams", &SHGInterface::get_legacy_rng_streams, &SHGInterface::set_legacy_rng_streams, "RngStream only. FALSE (default) = per-person substreams (common random numbers); TRUE = pre-7.1 shared streams for reproducing older results")
        .property("cpd_format", &SHGInterface::get_cpd_format, &SHGInterface::set_cpd_format, "CPD output format: 'none' (fastest), 'sparse' (default, values only), 'legacy' (age (value) pairs for backwards compatibility)")
        .property("output_file", &SHGInterface::get_output_file, &SHGInterface::set_output_file, "Output file path. Empty = return DataFrame (default); set path = write CSV to disk like CLI")
@@ -1867,6 +1895,7 @@ RCPP_MODULE(SmokingSimulator) {
        .property("cpd_filename", &SHGInterface::get_cpd_filename, &SHGInterface::set_cpd_filename, "Set or get the cpd filename")
        .property("mt_seeds", &SHGInterface::get_mt_seeds, &SHGInterface::set_mt_seeds, "Set or get MersenneTwister seeds. Must be a numeric vector of exactly 4 values (one for each stream: initiation, cessation, life table, individual). If not set, default seeds are used.")
        .property("rngstream_seed", &SHGInterface::get_rngstream_seed, &SHGInterface::set_rngstream_seed, "Set or get RngStream seed. Must be a numeric vector of exactly 6 values (a single seed array that generates 4 substreams, one for each stream: initiation, cessation, life table, individual). If not set, default seed is used.")
+       .property("xoshiro_seed", &SHGInterface::get_xoshiro_seed, &SHGInterface::set_xoshiro_seed, "Xoshiro256 seed: a single whole number in [0, 2^53), default 12345")
       .method("get_current_seeds", &SHGInterface::get_current_seeds, "Get the current seed(s) for the selected RNG strategy. Returns mt_seeds if rng_strategy is 'MersenneTwister', or rngstream_seed if rng_strategy is 'RngStream'. If no explicit seeds were set, returns the strategy defaults.")
       .method("reset_seeds_to_defaults", &SHGInterface::reset_seeds_to_defaults, "Reset the seed(s) to their default values for the currently selected RNG strategy. For MersenneTwister, sets mt_seeds to default values. For RngStream, sets rngstream_seed to default values.")
       .method("get_rng_state_fingerprint", &SHGInterface::get_rng_state_fingerprint, "Get a fingerprint of the RNG internal state. For RngStream, returns the actual internal state (24 values). For MersenneTwister, returns random numbers generated from each stream (12 values). Different seeds will produce different fingerprints, verifying that seeds are actually being used.")

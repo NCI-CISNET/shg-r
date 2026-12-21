@@ -111,6 +111,7 @@ public:
     // Seed storage for RNG strategies (store MT seeds as double for exact R round-trip on all platforms).
     vector<double> mt_seeds;  // 4 seeds for MersenneTwister (initiation, cessation, life table, individual)
     vector<unsigned long> rngstream_seed;  // 6-element seed array for RngStream
+    double xoshiro_seed = 12345;  // Xoshiro256 seed: whole number in [0, 2^53)
     // Effective runtime settings captured from the most recent simulation call.
     bool has_effective_runtime_config_ = false;
     int last_effective_number_of_segments_ = -1;
@@ -181,6 +182,9 @@ public:
 
     Rcpp::NumericVector get_rngstream_seed();
     void set_rngstream_seed(Rcpp::NumericVector seed);
+
+    double get_xoshiro_seed() {return xoshiro_seed;};
+    void set_xoshiro_seed(double seed);
 
     Rcpp::NumericVector get_current_seeds();
     void reset_seeds_to_defaults();

@@ -1,5 +1,15 @@
 # SmokingHistoryGenerator
 
+## 7.2.0 (unreleased)
+
+### Xoshiro256 random number strategy (opt-in)
+
+- New `rng_strategy = "Xoshiro256"` uses xoshiro256++ with per-person streams, so like the default `RngStream` it gives common random numbers: results do not depend on `number_of_segments` or `num_threads`, and a scenario change leaves unaffected people's draws unchanged.
+- About 1.8× faster single-threaded than `RngStream` and about 1.3× faster on all cores (1M people, averaged over 20-year birth cohorts 1900–2020, NHIS-2018 inputs, 12-core Apple M3 Pro: 2.09 s → 1.16 s single-threaded, 0.51 s → 0.39 s at 10 threads).
+- Set the seed with `xoshiro_seed` (a whole number in [0, 2^53), default 12345). It is saved in configs as a single `seeds` value and written as `<XOSHIRO_SEED>` in output file headers.
+- Each person's four streams start from consecutive SplitMix64 outputs keyed by the seed, so every stream starts from a different state. Unlike `RngStream` substreams, the streams are not proven non-overlapping; with a period of 2^256 and a few hundred draws per stream, the chance of any overlap is below 1e-50 even for 10 billion people. `RngStream` remains the default for models that need the formal guarantee.
+- Results differ from both `RngStream` modes for the same seed. Engine build id is now `6.7.0`.
+
 ## 7.1.0 (unreleased)
 
 ### Common random numbers (RngStream default changes results)

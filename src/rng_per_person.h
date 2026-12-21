@@ -2,16 +2,22 @@
 // Lung Cancer Base Case Group
 // Smoking History Simulation Application
 // File: rng_per_person.h
-// Per-person MRG32k3a substreams (common random numbers).
+// Per-person random number streams (common random numbers).
 //
-// Person k uses substreams 4k+s of the master seed, where s = 0 (initiation),
-// 1 (cessation), 2 (mortality), 3 (individual). Each person's draws therefore
-// depend only on the seed and k, not on segment layout, thread count, or how
-// many draws other people consumed. A scenario change that alters one person's
-// history leaves every other person's random numbers unchanged.
+// Person k uses stream n = 4k+s, where s = 0 (initiation), 1 (cessation),
+// 2 (mortality), 3 (individual). Each person's draws therefore depend only on
+// the seed and k, not on segment layout, thread count, or how many draws other
+// people consumed. A scenario change that alters one person's history leaves
+// every other person's random numbers unchanged.
 //
-// The generator is L'Ecuyer's MRG32k3a, the same recurrence and substream jump
-// (A^(2^76)) as RngStream.cpp, implemented with 64-bit integer arithmetic.
+// PerPersonRngStreamRNG: L'Ecuyer's MRG32k3a, the same recurrence and substream
+// jump (A^(2^76)) as RngStream.cpp, implemented with 64-bit integer arithmetic.
+// Stream n is substream n of the seed; substreams provably do not overlap.
+//
+// PerPersonXoshiroRNG: xoshiro256++ (Blackman & Vigna), about twice as fast in
+// the full simulation. Stream n starts from SplitMix64 outputs 4n+1..4n+4 of a
+// sequence keyed by the seed, so every stream starts from a different state,
+// but streams are not proven disjoint the way MRG32k3a substreams are.
 
 #ifndef RNG_PER_PERSON_H
 #define RNG_PER_PERSON_H
@@ -167,6 +173,68 @@ public:
         for (int s = 0; s < kStreams; s++)
             for (int i = 0; i < 6; i++) fp.push_back((double)st[s].s[i]);
         return fp;
+    }
+};
+
+class PerPersonXoshiroRNG : public RNG_Strategy {
+    static constexpr uint64_t kGamma = 0x9e3779b97f4a7c15ULL;  // SplitMix64 increment
+    static constexpr int kStreams = 4;
+    uint64_t key;
+    uint64_t st[kStreams][4];
+
+    static inline uint64_t rotl(uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }
+    // SplitMix64 (Steele, Lea & Flood 2014): advances z by kGamma and returns a mixed output.
+    static inline uint64_t splitmix64(uint64_t& z) {
+        z += kGamma;
+        uint64_t r = z;
+        r = (r ^ (r >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        r = (r ^ (r >> 27)) * 0x94d049bb133111ebULL;
+        return r ^ (r >> 31);
+    }
+    // xoshiro256++ step, mapped to (0, 1) with 53 random bits (never exactly 0 or 1).
+    static inline double next(uint64_t* t) {
+        const uint64_t r = rotl(t[0] + t[3], 23) + t[0];
+        const uint64_t u = t[1] << 17;
+        t[2] ^= t[0];
+        t[3] ^= t[1];
+        t[1] ^= t[2];
+        t[0] ^= t[3];
+        t[2] ^= u;
+        t[3] = rotl(t[3], 45);
+        return ((r >> 11) + 0.5) * 0x1.0p-53;
+    }
+
+public:
+    explicit PerPersonXoshiroRNG(uint64_t seed = 12345ULL) {
+        // Mix the user seed once so nearby seeds give unrelated keys.
+        uint64_t z = seed ^ 0x5348472d58534852ULL;  // "SHG-XSHR"
+        key = splitmix64(z);
+        for (int s = 0; s < kStreams; s++)
+            for (int i = 0; i < 4; i++) st[s][i] = 0;
+    }
+
+    void beginPerson(long long k) override {
+        for (int s = 0; s < kStreams; s++) {
+            const uint64_t n = (uint64_t)kStreams * (uint64_t)k + (uint64_t)s;
+            uint64_t z = key + 4ULL * n * kGamma;  // position 4n of the keyed SplitMix64 sequence
+            uint64_t any = 0;
+            for (int i = 0; i < 4; i++) any |= (st[s][i] = splitmix64(z));
+            if (!any) st[s][0] = 1;  // xoshiro must not start from the all-zero state
+        }
+    }
+
+    double getInitiationRand() override { lInitiationRandCount++; return next(st[0]); }
+    double getCessationRand() override { lCessationRandCount++; return next(st[1]); }
+    double getMortalityRand() override { lMortalityRandCount++; return next(st[2]); }
+    double getIndividualRand() override { lIndividualRandCount++; return next(st[3]); }
+    void initialize() override {}
+    void resetStrategy() override {}
+    // Streams are chosen per person by beginPerson(), so segments need no offset.
+    void incrementSubstreams() override {}
+    void writeRNGState() override {}
+    std::vector<double> getRNGStateFingerprint() override {
+        // 32-bit halves are exact in a double.
+        return {(double)(key >> 32), (double)(key & 0xffffffffULL)};
     }
 };
 
