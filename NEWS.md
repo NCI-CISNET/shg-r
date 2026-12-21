@@ -45,6 +45,11 @@
 
   With the default `cpd_format = "sparse"`, `RngStream` at 10 threads takes 0.29 s (0.47 s in 7.2.0-rc.1). The per-person `RngStream` buffer is now 4 draws.
 
+### Input tables kept between calls (identical output)
+
+- An `SHGInterface` object now keeps the input tables it loaded and reuses them on later calls (`runSimFromFixedValues()`, `runSimFromDataFrame()`, `get_data_shape()`) while the four input paths and each file's size and modification time stay the same. Changing `input_data_folder` or a file name, or editing a file, loads the tables again.
+- This removes the fixed cost of about 0.05 s from every call after the first, which matters for loops of many runs on one object (calibration, scenario sweeps). 1M people, `cpd_format = "runs"`, repeated calls on one object: `RngStream` 0.14 s → 0.09 s and `Xoshiro256` 0.12 s → 0.07 s at 10 threads; a 1,000-person run takes 0.001 s instead of 0.046 s. A new object, or the first call, costs the same as before.
+
 ## 7.1.0 (unreleased)
 
 ### Common random numbers (RngStream default changes results)

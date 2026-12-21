@@ -63,6 +63,10 @@ class SHGInterface {
 public:
     SHGInterface();
     SHGInterface(Rcpp::List config);
+    ~SHGInterface();
+    // Owns references to cached input tables; copying would release them twice.
+    SHGInterface(const SHGInterface&) = delete;
+    SHGInterface& operator=(const SHGInterface&) = delete;
     // Function to run simulations in parallel and combine results
     bool isValidDataFrame(Rcpp::DataFrame& dfPopulation);
     Rcpp::RObject runSimFromFixedValues(int repeat, short wRace, short wSex, short wYearBirth);
@@ -260,6 +264,14 @@ private:
     // Tables loaded by runSimFromFixedValues (to validate the request) and handed to the
     // runSimFromDataFrame call it makes, so the input files are parsed once per run.
     SmokingSimulatorSharedData* preloaded_shared_data_ = nullptr;
+
+    // Input tables from the last load, kept between calls. They are reused while the four
+    // input paths and each file's size and modification time stay the same.
+    SmokingSimulatorSharedData* cached_shared_data_ = nullptr;
+    std::string cached_shared_key_;
+    // Returns the tables for the current input files (one reference, owned by the caller):
+    // the cached ones when the files are unchanged, otherwise freshly loaded.
+    SmokingSimulatorSharedData* acquireSharedData();
 
     Rcpp::RObject finalizeSimOutput(Rcpp::RObject results,
                                     bool attach_run_info,

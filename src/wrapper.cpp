@@ -160,6 +160,57 @@ SHGInterface::SHGInterface() {
    // The Smoking_Simulators are created on the fly
 }
 
+SHGInterface::~SHGInterface() {
+   if (preloaded_shared_data_) preloaded_shared_data_->release();
+   if (cached_shared_data_) cached_shared_data_->release();
+}
+
+// Appends "path|size|mtime;" for one input file. Returns false if the file cannot be
+// examined, in which case the tables are loaded without caching (and the loader reports
+// the problem).
+static bool appendInputFileStamp(const string& path, string& key) {
+   std::error_code ec;
+   const std::uintmax_t size = std::filesystem::file_size(path, ec);
+   if (ec) return false;
+   const auto mtime = std::filesystem::last_write_time(path, ec);
+   if (ec) return false;
+   key += path;
+   key += '|';
+   key += std::to_string(size);
+   key += '|';
+   key += std::to_string((long long)mtime.time_since_epoch().count());
+   key += ';';
+   return true;
+}
+
+SmokingSimulatorSharedData* SHGInterface::acquireSharedData() {
+   const string initFile = input_data_folder + "/" + initiation_filename;
+   const string cessFile = input_data_folder + "/" + cessation_filename;
+   const string lifeFile = input_data_folder + "/" + mortality_filename_;
+   const string cpdFile = input_data_folder + "/" + cpd_filename;
+
+   string key;
+   const bool cacheable = appendInputFileStamp(initFile, key) && appendInputFileStamp(cessFile, key) &&
+                          appendInputFileStamp(lifeFile, key) && appendInputFileStamp(cpdFile, key);
+   if (cacheable && cached_shared_data_ && key == cached_shared_key_) {
+      cached_shared_data_->addRef();
+      return cached_shared_data_;
+   }
+
+   SmokingSimulatorSharedData* pSharedData = Smoking_Simulator::CreateSharedData(
+      initFile.c_str(), cessFile.c_str(), lifeFile.c_str(), cpdFile.c_str());
+
+   if (cached_shared_data_) cached_shared_data_->release();
+   cached_shared_data_ = nullptr;
+   cached_shared_key_.clear();
+   if (cacheable) {
+      pSharedData->addRef();  // the cache's own reference
+      cached_shared_data_ = pSharedData;
+      cached_shared_key_ = key;
+   }
+   return pSharedData;
+}
+
 SHGInterface::SHGInterface(Rcpp::List config) {
    // Constructor with optional config parameter
    // The Smoking_Simulators are created on the fly
@@ -513,13 +564,7 @@ Smoking_Simulator* SHGInterface::loadSimulator()
 //'              It reads the configured parameter files directly and does not require running a simulation first.
 //' @return A list with data shape information including races, sexes, cohorts, age ranges, cohort boundaries, and CPD statistics.
 Rcpp::List SHGInterface::get_data_shape() {
-   string initFile = input_data_folder + "/" + initiation_filename;
-   string cessFile = input_data_folder + "/" + cessation_filename;
-   string lifeFile = input_data_folder + "/" + mortality_filename_;
-   string cpdFile = input_data_folder + "/" + cpd_filename;
-
-   SmokingSimulatorSharedData* pSharedData = Smoking_Simulator::CreateSharedData(
-      initFile.c_str(), cessFile.c_str(), lifeFile.c_str(), cpdFile.c_str());
+   SmokingSimulatorSharedData* pSharedData = acquireSharedData();
 
    Rcpp::IntegerVector cohort_starts(pSharedData->gwNumBirthCohorts);
    Rcpp::IntegerVector cohort_ends(pSharedData->gwNumBirthCohorts);
@@ -728,14 +773,7 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
 
    // Create shared data once for all segments (major performance optimization)
    SmokingSimulatorSharedData* pSharedData = preloaded.release();
-   if (!pSharedData) {
-      string initFile = input_data_folder + "/" + initiation_filename;
-      string cessFile = input_data_folder + "/" + cessation_filename;
-      string lifeFile = input_data_folder + "/" + mortality_filename_;
-      string cpdFile = input_data_folder + "/" + cpd_filename;
-      pSharedData = Smoking_Simulator::CreateSharedData(
-         initFile.c_str(), cessFile.c_str(), lifeFile.c_str(), cpdFile.c_str());
-   }
+   if (!pSharedData) pSharedData = acquireSharedData();
 
    // Store data shape info for later access via get_data_shape()
    last_num_races = pSharedData->gwNumRaceValues;
@@ -1044,12 +1082,7 @@ Rcpp::RObject SHGInterface::runSimFromFixedValues(int repeat,
          Rcpp::Named("cohort_year") = static_cast<int>(wYearBirth));
    }
 
-   string initFile = input_data_folder + "/" + initiation_filename;
-   string cessFile = input_data_folder + "/" + cessation_filename;
-   string lifeFile = input_data_folder + "/" + mortality_filename_;
-   string cpdFile = input_data_folder + "/" + cpd_filename;
-   SmokingSimulatorSharedData* pSharedData = Smoking_Simulator::CreateSharedData(
-      initFile.c_str(), cessFile.c_str(), lifeFile.c_str(), cpdFile.c_str());
+   SmokingSimulatorSharedData* pSharedData = acquireSharedData();
 
    const int availableRaces = static_cast<int>(pSharedData->gwNumRaceValues);
    const int availableSexes = static_cast<int>(pSharedData->gwNumSexValues);
