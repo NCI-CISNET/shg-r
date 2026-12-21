@@ -141,7 +141,7 @@ public:
     void set_rng_strategy(string strategy);
 
     bool get_legacy_rng_streams() {return legacy_rng_streams;};
-    void set_legacy_rng_streams(bool v) {legacy_rng_streams = v;};
+    void set_legacy_rng_streams(bool v);
 
     string get_cpd_format() {return cpd_format;};
     void set_cpd_format(string format);

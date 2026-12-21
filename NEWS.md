@@ -16,7 +16,8 @@
 
 - `RngStream` runs now give each person their own MRG32k3a substreams (person `k`, stream `s` uses substream `4k + s` of the seed). Results no longer depend on `number_of_segments` or `num_threads`, and a scenario change (for example `immediate_cessation_year`) leaves the random draws of people it does not affect unchanged, so scenario comparisons have much lower Monte Carlo noise.
 - **Results differ from earlier releases for the same seed.** Set `shg$legacy_rng_streams <- TRUE` (or `legacy_rng_streams: true` in a config) to use the pre-7.1 shared per-segment streams and reproduce results from 7.0.0 and earlier exactly. `MersenneTwister` and `LegacyRunWebVersion()` are unchanged.
-- Config lists from `getConfig()` are now `config_version` `1.1` and include `legacy_rng_streams`. Saved `1.0` configs without the key load with `legacy_rng_streams = TRUE`, so they still reproduce their original results.
+- `legacy_rng_streams` applies only to `rng_strategy = "RngStream"`: setting it to `TRUE` with another strategy is an error, and switching away from `RngStream` resets it to `FALSE` with a message.
+- Config lists from `getConfig()` are now `config_version` `1.1` and include `legacy_rng_streams`. Saved `1.0` `RngStream` configs without the key load with `legacy_rng_streams = TRUE`, so they still reproduce their original results.
 - Engine build id is now `6.6.0`.
 
 ### Performance

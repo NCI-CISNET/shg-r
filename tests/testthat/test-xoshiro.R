@@ -120,3 +120,19 @@ test_that("Xoshiro256 and RngStream give statistically matching outcomes", {
   ks_p <- suppressWarnings(stats::ks.test(death(xo), death(mrg))$p.value)
   expect_gt(ks_p, 1e-4)
 })
+
+test_that("legacy_rng_streams cannot be combined with Xoshiro256", {
+  shg <- new(SHGInterface)
+  shg$legacy_rng_streams <- TRUE
+  expect_message(shg$rng_strategy <- "Xoshiro256", "Resetting legacy_rng_streams to FALSE")
+  expect_false(shg$legacy_rng_streams)
+  expect_error(shg$legacy_rng_streams <- TRUE, "only applies to rng_strategy 'RngStream'")
+  # A config can't turn it on either, but a 1.0 config without the key loads fine.
+  expect_error(
+    new(SHGInterface)$useConfig(list(rng_strategy = "Xoshiro256", legacy_rng_streams = TRUE)),
+    "only applies"
+  )
+  old <- new(SHGInterface)
+  old$useConfig(list(config_version = "1.0", rng_strategy = "Xoshiro256"))
+  expect_false(old$legacy_rng_streams)
+})
