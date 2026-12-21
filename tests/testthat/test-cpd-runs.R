@@ -1,0 +1,114 @@
+# cpd_format = "runs": list(people, cpd) with one row per run of ages in one CPD category.
+
+runs_data <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
+
+runs_shg <- function(rng, cpd, threads = 1, legacy = FALSE) {
+  shg <- new(SHGInterface)
+  shg$input_data_folder <- runs_data
+  shg$rng_strategy <- rng
+  if (legacy) shg$legacy_rng_streams <- TRUE
+  shg$num_threads <- threads
+  shg$number_of_segments <- if (threads == 1) 1 else 4
+  shg$cpd_format <- cpd
+  shg
+}
+
+# Rebuild the "sparse" CPD strings from runs.
+runs_to_sparse <- function(res) {
+  long <- shg_expand_cpd_runs(res)
+  out <- rep("", nrow(res$people))
+  if (nrow(long)) {
+    vals <- split(long$cigarettes_per_day, long$person)
+    out[as.integer(names(vals))] <- vapply(vals, paste, "", collapse = ", ")
+  }
+  out
+}
+
+quiet_run <- function(shg, n, yob) {
+  out <- NULL
+  utils::capture.output(out <- shg$runSimFromFixedValues(n, 0, 0, yob))
+  out
+}
+
+test_that("runs give the same people and CPD as sparse for every RNG strategy", {
+  modes <- list(
+    crn = list(rng = "RngStream", legacy = FALSE),
+    legacy = list(rng = "RngStream", legacy = TRUE),
+    xoshiro = list(rng = "Xoshiro256", legacy = FALSE),
+    mt = list(rng = "MersenneTwister", legacy = FALSE)
+  )
+  for (nm in names(modes)) {
+    m <- modes[[nm]]
+    for (yob in c(1950, 2010)) {
+      sparse <- quiet_run(runs_shg(m$rng, "sparse", legacy = m$legacy), 2000, yob)
+      runs <- quiet_run(runs_shg(m$rng, "runs", legacy = m$legacy), 2000, yob)
+      expect_named(runs, c("people", "cpd"))
+      expect_identical(runs$people, sparse[names(runs$people)], info = paste(nm, yob))
+      expect_false("cigarettes_per_day" %in% names(runs$people))
+      expect_identical(runs_to_sparse(runs), sparse$cigarettes_per_day, info = paste(nm, yob))
+    }
+  }
+})
+
+test_that("runs are well formed", {
+  res <- quiet_run(runs_shg("RngStream", "runs"), 3000, 1950)
+  cpd <- res$cpd
+  expect_named(cpd, c("person", "start_age", "end_age", "cpd_category"))
+  expect_true(all(vapply(cpd, is.integer, TRUE)))
+  expect_true(all(cpd$cpd_category %in% c(1, 2, 3, 4, 5, 6)))
+  expect_true(all(cpd$end_age >= cpd$start_age))
+  expect_false(is.unsorted(cpd$person))
+  smokers <- which(res$people$smoking_initiation_age != -999)
+  expect_setequal(unique(cpd$person), smokers)
+  # Each person's first run starts at initiation; consecutive runs touch and change category.
+  first <- !duplicated(cpd$person)
+  expect_identical(cpd$start_age[first], res$people$smoking_initiation_age[cpd$person[first]])
+  nxt <- which(!first)
+  expect_equal(cpd$start_age[nxt], cpd$end_age[nxt - 1] + 1)
+  expect_true(all(cpd$cpd_category[nxt] != cpd$cpd_category[nxt - 1]))
+})
+
+test_that("runs do not depend on threads or segments", {
+  one <- quiet_run(runs_shg("RngStream", "runs", threads = 1), 4000, 1950)
+  many <- quiet_run(runs_shg("RngStream", "runs", threads = 4), 4000, 1950)
+  expect_identical(one, many)
+  one <- quiet_run(runs_shg("Xoshiro256", "runs", threads = 1), 4000, 1950)
+  many <- quiet_run(runs_shg("Xoshiro256", "runs", threads = 4), 4000, 1950)
+  expect_identical(one, many)
+})
+
+test_that("runs work for population data frames", {
+  pop <- data.frame(race = 0, sex = 0, birth_cohort = rep(c(1940, 2010), each = 500))
+  sparse <- runs_shg("RngStream", "sparse")$runSimFromDataFrame(pop)
+  runs <- runs_shg("RngStream", "runs")$runSimFromDataFrame(pop)
+  expect_identical(runs$people, sparse[names(runs$people)])
+  expect_identical(runs_to_sparse(runs), sparse$cigarettes_per_day)
+})
+
+test_that("runs work with attach_run_info", {
+  shg <- runs_shg("RngStream", "runs")
+  utils::capture.output(b <- shg$runSimFromFixedValues(500, 0, 0, 1950, TRUE, NULL))
+  expect_named(b$results, c("people", "cpd"))
+  expect_equal(b$repro_config$results$summary$n_rows, 500)
+  expect_true(nzchar(b$repro_config$results$content_md5))
+})
+
+test_that("shg_expand_cpd_runs expands runs to person-years", {
+  runs <- data.frame(person = c(2, 2, 5), start_age = c(15, 18, 20),
+                     end_age = c(17, 19, 20), cpd_category = c(3, 1, 6))
+  long <- shg_expand_cpd_runs(list(people = data.frame(), cpd = runs))
+  expect_equal(long$person, c(2, 2, 2, 2, 2, 5))
+  expect_equal(long$age, c(15, 16, 17, 18, 19, 20))
+  expect_equal(long$cpd_category, c(3, 3, 3, 1, 1, 6))
+  expect_equal(long$cigarettes_per_day, c(20, 20, 20, 3, 3, 60))
+  expect_identical(shg_expand_cpd_runs(runs), long)
+  expect_equal(nrow(shg_expand_cpd_runs(runs[0, ])), 0)
+  expect_error(shg_expand_cpd_runs(data.frame(x = 1)), "cpd_format")
+})
+
+test_that("cpd_format accepts runs", {
+  shg <- new(SHGInterface)
+  shg$cpd_format <- "runs"
+  expect_identical(shg$cpd_format, "runs")
+  expect_error(shg$cpd_format <- "list", "'none', 'sparse', 'legacy', or 'runs'")
+})

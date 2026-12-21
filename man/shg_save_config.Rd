@@ -13,7 +13,8 @@ shg_save_config(shg, path, quiet = FALSE, results = NULL)
 
 \item{quiet}{If \code{TRUE}, suppress the explanatory message printed on save.}
 
-\item{results}{Optional simulation \code{data.frame}; when supplied, the YAML
+\item{results}{Optional simulation result (a \code{data.frame}, or the
+\code{list(people, cpd)} returned with \code{cpd_format = "runs"}); when supplied, the YAML
 includes a \code{results} block (\code{content_md5}, \code{summary}) and a single
 \code{repro_digest} (MD5 of engine settings plus R session string) for verification
 (see run bundles from \code{\link{shg_run}} with \code{attach_run_info = TRUE}).
