@@ -11,7 +11,7 @@
 
 ### Performance
 
-- Simulations are faster, at the same speed with either RNG mode. With `legacy_rng_streams = TRUE`, output is bit-identical to 7.0.0. Averaged over birth cohorts 1900–2020 (1M people, NHIS-2018 inputs, 12-core Apple M-series): 8.8 s → 2.0 s single-threaded (about 4.4×) and 1.43 s → 0.52 s on all cores (about 2.8×).
+- Simulations are faster. With `legacy_rng_streams = TRUE`, output is bit-identical to 7.0.0. The default per-person streams run at the same speed as the legacy streams on all cores and up to about 10% slower single-threaded. Averaged over birth cohorts 1900–2020 (1M people, NHIS-2018 inputs, 12-core Apple M-series): 8.8 s → 2.0 s single-threaded (about 4.4×) and 1.43 s → 0.52 s on all cores (about 2.8×).
   - CPD switching tables are built once per race/sex/cohort stratum instead of per person.
   - `RngStream` uses exact integer MRG32k3a arithmetic and fills its buffer in batches.
   - `pow(years_since_cessation, B3)` in former-smoker mortality is tabulated.
