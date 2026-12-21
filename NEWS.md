@@ -9,19 +9,25 @@
 - Config lists from `getConfig()` are now `config_version` `1.1` and include `legacy_rng_streams`. Saved `1.0` configs without the key load with `legacy_rng_streams = TRUE`, so they still reproduce their original results.
 - Engine build id is now `6.6.0`.
 
-## 7.0.0 (unreleased)
+### Performance
+
+- Simulations are faster, at the same speed with either RNG mode. With `legacy_rng_streams = TRUE`, output is bit-identical to 7.0.0. Averaged over birth cohorts 1900–2020 (1M people, NHIS-2018 inputs, 12-core Apple M-series): 8.8 s → 2.0 s single-threaded (about 4.4×) and 1.43 s → 0.52 s on all cores (about 2.8×).
+  - CPD switching tables are built once per race/sex/cohort stratum instead of per person.
+  - `RngStream` uses exact integer MRG32k3a arithmetic and fills its buffer in batches.
+  - `pow(years_since_cessation, B3)` in former-smoker mortality is tabulated.
+- New golden-output tests guard against unintended result changes in both RNG modes.
+
+### Bug fixes
+
+- `rngstream_seed` now rejects values the MRG32k3a generator cannot use (non-finite, negative, fractional or out-of-range values, or an all-zero triple) instead of overflowing.
+- In-memory multi-segment runs no longer leak their simulators (about 20 MB per 100k-person run with 50 segments).
+- Parameter sets with more than 6 smoking-intensity groups fall back to the per-person CPD routine instead of the CPD cache.
+
+## 7.0.0
 
 ### Version numbering
 
 - Package releases now use standard R semver (starting at `7.0.0`). The former `{CLI engine}-{R wrapper}` form (e.g. `6.5.3-1.0.1` on CRAN) is retired.
-
-### Performance
-
-- Simulations are faster with bit-identical output. Averaged over birth cohorts 1900–2020 (1M people, NHIS-2018 inputs, 12-core Apple M-series): 8.8 s → 2.0 s single-threaded (about 4.4×) and 1.43 s → 0.52 s on all cores (about 2.8×).
-  - CPD switching tables are built once per race/sex/cohort stratum instead of per person.
-  - `RngStream` uses exact integer MRG32k3a arithmetic and fills its buffer in batches.
-  - `pow(years_since_cessation, B3)` in former-smoker mortality is tabulated.
-- New golden-output test guards against unintended result changes.
 
 ### Memory safety (CRAN gcc-ASAN / valgrind)
 
