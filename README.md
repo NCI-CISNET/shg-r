@@ -228,8 +228,8 @@ MT_SIM <- shg$runSimFromFixedValues(N, 0, 0, 1940)
 
 The mortality file has a never-smoker column (`NS`) and one current-smoker column per CPD category (`CS_CAT1` = 3 cigarettes per day, ..., `CS_CAT6` = 60). Since engine 6.9.0:
 
-- current smokers use the column of the CPD category nearest their average CPD;
-- former smokers use the Burns excess-risk formula, blending `NS` with the column of their category in the last year before quitting;
+- each year, a current smoker's risk comes from the column of their CPD category that year;
+- a former smoker's risk uses the Burns excess-risk formula, blending `NS` with the column of their category in the last year they smoked, so risk continues from where it was when they quit;
 - both are read at the person's age.
 
 Earlier engines used `CS_CAT1` at age + 1 for every smoker. To reproduce results from before the fix:

@@ -973,11 +973,9 @@ const Smoking_Simulator::NeverMortRow& Smoking_Simulator::GetNeverMortRow(long l
 }
 
 // Mortality columns for this smoker, from their CPD by age (set by CalcCigarettesPerDaySwitch):
-//  - current smoker: the CPD category whose value is nearest the average CPD over the
-//    smoking ages that are output (initiation to quitting, or to age 99 if they never quit);
-//    an average exactly halfway between two values takes the higher category;
-//  - former smoker: the category in the last year before quitting (the age before the
-//    quit age, or the initiation age if they quit the year they start).
+// the column of their CPD category at each smoking age, and for the former-smoker blend the
+// column of the last year they smoked (the age before the quit age, or the initiation age if
+// they quit the year they start). Smoking ages past the CPD output (99) keep the last column.
 void Smoking_Simulator::SetSmokerMortalityColumns() {
    static const double kCategoryCpd[6] = {3.0, 10.0, 20.0, 30.0, 40.0, 60.0};
    const int nCategories = 6;
@@ -985,24 +983,17 @@ void Smoking_Simulator::SetSmokerMortalityColumns() {
    long nAges = long(endAge) - long(gwPersonsInitAge) + 1;
    if (nAges > 100) nAges = 100;
    if (nAges < 1) nAges = 1;
-   double dSum = 0;
-   for (long m = 0; m < nAges; m++) dSum += gdPersonsCPDbyAge[m];
-   const double dAvg = dSum / double(nAges);
-   auto nearest = [&](double v) {
-      int best = 0;
+   giNumMortColAges = (int)nAges;
+   int maxCol = COL_Current_Q1;
+   for (long m = 0; m < nAges; m++) {
+      int cat = 0;
       for (int c = 1; c < nCategories; c++)
-         if (fabs(v - kCategoryCpd[c]) <= fabs(v - kCategoryCpd[best])) best = c;
-      return best;
-   };
-   giCurrMortCol = COL_Current_Q1 + nearest(dAvg);
-   giFormerMortCol = giCurrMortCol;
-   if (gwPersonsCessAge != -999) {
-      long m = long(gwPersonsCessAge) - 1 - long(gwPersonsInitAge);
-      if (m < 0) m = 0;
-      if (m > nAges - 1) m = nAges - 1;
-      giFormerMortCol = COL_Current_Q1 + nearest(gdPersonsCPDbyAge[m]);
+         if (fabs(gdPersonsCPDbyAge[m] - kCategoryCpd[c]) < fabs(gdPersonsCPDbyAge[m] - kCategoryCpd[cat])) cat = c;
+      giMortColByAge[m] = COL_Current_Q1 + cat;
+      if (giMortColByAge[m] > maxCol) maxCol = giMortColByAge[m];
    }
-   const int maxCol = (giCurrMortCol > giFormerMortCol) ? giCurrMortCol : giFormerMortCol;
+   giFormerMortCol = (gwPersonsCessAge == -999) ? giMortColByAge[nAges - 1]
+                                                : CurrentSmokerMortCol(gwPersonsCessAge - 1);
    if (maxCol >= glMortTabAgeOffset) {
       char sErrorMessage[300];
       snprintf(sErrorMessage, sizeof(sErrorMessage),
@@ -1134,8 +1125,8 @@ short Smoking_Simulator::GetAgeOfDeathFromMortality(short wStartAge, short wEndA
                dCurrMortTabProb = gdMortalityProbs[lMortalityLocation + COL_Never]; break;
 
             case SMKST_Current:
-               // Person is a current smoker: the column for their average-CPD category
-               dCurrMortTabProb = SmokerMortalityProb(lMortalityLocation, giCurrMortCol); break;
+               // Person is a current smoker: the column for their CPD category this year
+               dCurrMortTabProb = SmokerMortalityProb(lMortalityLocation, CurrentSmokerMortCol(wCurrentAge)); break;
 
             case SMKST_Former:
                // Use Excess Risk for Former Smokers formula (Davis Burns et al.)

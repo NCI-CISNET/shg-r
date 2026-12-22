@@ -305,15 +305,22 @@ class Smoking_Simulator {
       // one draw per year, with far fewer draws. Off for shared streams (MersenneTwister,
       // legacy RngStream), which keep one draw per year so earlier results reproduce.
       bool gbInverseCdf = false;
-      // Smoker mortality columns. By default a current smoker's yearly risk comes from the
-      // column of the CPD category nearest their average CPD, and a former smoker's Burns
-      // excess-risk blend uses the column of their category in the last year before quitting,
-      // both at the person's age. gbLegacyMortalityLookup restores the pre-6.9.0 lookup,
-      // CS_CAT1 at age + 1 for every smoker, to reproduce earlier results.
+      // Smoker mortality columns. By default each year a current smoker's risk comes from the
+      // column of their CPD category that year, and a former smoker's Burns excess-risk blend
+      // uses the column of their category in the last year they smoked, so risk continues
+      // from the smoking years; both at the person's age. gbLegacyMortalityLookup restores the
+      // pre-6.9.0 lookup, CS_CAT1 at age + 1 for every smoker, to reproduce earlier results.
       bool gbLegacyMortalityLookup = false;
-      int giCurrMortCol = COL_Current_Q1;    // column for current-smoker years
+      int giMortColByAge[100];               // column for each smoking age (initiation + m)
+      int giNumMortColAges = 0;
       int giFormerMortCol = COL_Current_Q1;  // column for the former-smoker blend
       void SetSmokerMortalityColumns();
+      int CurrentSmokerMortCol(short wAge) const {
+         long m = long(wAge) - long(gwPersonsInitAge);
+         if (m < 0) m = 0;
+         if (m > giNumMortColAges - 1) m = giNumMortColAges - 1;
+         return giMortColByAge[m];
+      }
       double SmokerMortalityProb(long lMortalityLocation, int iCol) const {
          if (!gbLegacyMortalityLookup) return gdMortalityProbs[lMortalityLocation + iCol];
          // The old lookup read past the end of a 6-column row: CS_CAT1 of the next age row.
