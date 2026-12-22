@@ -188,7 +188,7 @@ test_that("default lookup output is unchanged from stored golden results", {
       shg$number_of_segments <- 1
       out <- NULL
       utils::capture.output(out <- shg$runSimFromFixedValues(1000, 0, 0, yob))
-      expect_identical(out, golden[[paste(rng, yob)]])
+      expect_identical(out, golden_cpd_as_index(golden[[paste(rng, yob)]]))
     }
   }
 })

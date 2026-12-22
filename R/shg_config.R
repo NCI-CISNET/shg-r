@@ -115,7 +115,8 @@
 #' @noRd
 .shg_repro_engine_for_digest <- function(repro) {
   keys <- c(
-    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "number_of_segments", "seeds",
+    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "cpd_category_values",
+    "number_of_segments", "seeds",
     "repeat", "race", "sex", "cohort_year", "immediate_cessation_year",
     "smok_params_source", "mort_params_source", "mort_params_type"
   )
@@ -185,8 +186,9 @@
   n_ever <- as.integer(sum(ever, na.rm = TRUE))
 
   cpd_mode <- NA_integer_
-  if ("cigarettes_per_day" %in% names(df) && n_ever > 0L) {
-    cpd_mode <- .shg_mode_int_most_common(df$cigarettes_per_day[ever])
+  cpd_col <- intersect(c("cpd_category", "cigarettes_per_day"), names(df))
+  if (length(cpd_col) && n_ever > 0L) {
+    cpd_mode <- .shg_mode_int_most_common(df[[cpd_col[1]]][ever])
   }
 
   out <- list(
@@ -685,7 +687,8 @@ shg_write_config_yaml <- function(config, path) {
 
 .shg_reorder_config_fields <- function(cfg) {
   preferred <- c(
-    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "individuals",
+    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "cpd_category_values",
+    "individuals",
     "race", "sex", "cohort_year", "immediate_cessation_year",
     "number_of_segments", "num_threads", "seeds",
     "params",
@@ -756,7 +759,7 @@ shg_config_bundle <- function(shg) {
 #'   (see run bundles from \code{\link{shg_run}} with \code{attach_run_info = TRUE}).
 #'   Summary uses \code{never_smokers} / \code{ever_smokers} with \code{count} and
 #'   \code{fraction} (YAML reserves bare \code{n}); \code{ever_smokers$cpd_mode} is the
-#'   most common rounded CPD among ever smokers. Mean/sd blocks use \code{n_obs}
+#'   most common CPD category among ever smokers. Mean/sd blocks use \code{n_obs}
 #'   (finite values excluding \code{-999}). Initiation and cessation means are among
 #'   ever smokers only; \code{age_at_death$ever_smokers} holds death-age stats (not the
 #'   same list as top-level \code{ever_smokers}). \code{age_at_death} subgroup

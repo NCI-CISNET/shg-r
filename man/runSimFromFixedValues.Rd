@@ -16,7 +16,7 @@
 If \code{attach_run_info = FALSE}, a \code{data.frame} of \code{repeat}
 simulated individuals with columns \code{smoking_initiation_age} (\code{-999} =
 never smoker), \code{smoking_cessation_age}, \code{age_at_death}, and
-\code{cigarettes_per_day}. With \code{cpd_format = "runs"} the result is
+\code{cpd_category}. With \code{cpd_format = "runs"} the result is
 \code{list(people, cpd)}, as described for \code{\link{runSimFromDataFrame}}. If
 \code{attach_run_info = TRUE}, the same four-component
 bundle as \code{\link{shg_run}}; see that help page for definitions.

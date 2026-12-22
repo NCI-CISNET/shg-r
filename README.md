@@ -242,16 +242,22 @@ shg$legacy_mortality_lookup <- TRUE
 
 ## CPD Output Format
 
-The `cpd_format` property controls how cigarettes-per-day data is returned:
+CPD is reported as **category indexes** (1, 2, ...): the categories of the CPD input file. What each index stands for is up to you; with the bundled NHIS-2018 inputs, categories 1 to 6 are 3, 10, 20, 30, 40 and 60 cigarettes per day. The `cpd_format` property controls how it is returned:
 
 ```r
-shg$cpd_format <- "sparse"  # Default: one data frame, CPD as a string per smoker: "20, 20, 10, 3"
+shg$cpd_format <- "sparse"  # Default: one data frame, `cpd_category` string per smoker: "3, 3, 2, 1"
 shg$cpd_format <- "runs"    # Recommended for speed: list(people, cpd), one row per CPD run
 shg$cpd_format <- "none"    # No CPD
-shg$cpd_format <- "legacy"  # Backwards compatible: "17 (20), 18 (20), 19 (10)"
+shg$cpd_format <- "legacy"  # Backwards compatible layout: "17 (3), 18 (3), 19 (2)"
 ```
 
-The `sparse` strings hold one value per smoking age, starting at the initiation age, so the age of the i-th value is `smoking_initiation_age + i - 1`. Never smokers get `""`.
+The `sparse` strings hold one category per smoking age, starting at the initiation age, so the age of the i-th value is `smoking_initiation_age + i - 1`. Never smokers get `""`. To turn categories into cigarettes per day, index your own values, for example `c(3, 10, 20, 30, 40, 60)[cpd_category]`.
+
+The engine itself needs cigarettes per day for one thing: the former-smoker mortality formula uses each person's average CPD. It uses 3, 10, 20, 30, 40, 60 for a CPD file with 6 categories. With any other number of categories, set one value per category:
+
+```r
+shg$cpd_category_values <- c(3, 10, 20, 30, 50)  # CPD file with 5 categories
+```
 
 **For performance, use `"runs"`.** With many threads, building one R string per smoker takes longer than the simulation itself. `"runs"` skips the strings, and `shg_join_cpd_runs()` turns the result into one data frame when you want one, for example to write a CSV:
 
@@ -278,17 +284,17 @@ Each smoker's CPD stays in one category for long stretches (about two runs per s
 
 With `cpd_format = "runs"`, the simulation methods return `list(people, cpd)`:
 
-- `people`: the usual data frame, without the `cigarettes_per_day` column.
+- `people`: the usual data frame, without the `cpd_category` column.
 - `cpd`: one row per run, with columns `person` (row number in `people`), `start_age`, `end_age` (inclusive) and `cpd_category`.
 
-CPD categories 1 to 6 stand for 3, 10, 20, 30, 40 and 60 cigarettes per day, the values the string formats report. `shg_expand_cpd_runs()` turns the runs into one row per person and age:
+`shg_expand_cpd_runs()` turns the runs into one row per person and age:
 
 ```r
 shg$cpd_format <- "runs"
 sim <- shg$runSimFromFixedValues(1000, 0, 0, 1950)
 head(sim$cpd)
 #>   person start_age end_age cpd_category
-long <- shg_expand_cpd_runs(sim)  # person, age, cpd_category, cigarettes_per_day
+long <- shg_expand_cpd_runs(sim)  # person, age, cpd_category
 ```
 
 `shg_join_cpd_runs()` joins the two tables into one data frame, for analysis or `write.csv()`. Everyone keeps their row; never smokers get `NA` in the CPD columns unless `keep_never_smokers = FALSE`:

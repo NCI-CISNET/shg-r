@@ -18,7 +18,7 @@ runs_to_sparse <- function(res) {
   long <- shg_expand_cpd_runs(res)
   out <- rep("", nrow(res$people))
   if (nrow(long)) {
-    vals <- split(long$cigarettes_per_day, long$person)
+    vals <- split(long$cpd_category, long$person)
     out[as.integer(names(vals))] <- vapply(vals, paste, "", collapse = ", ")
   }
   out
@@ -44,8 +44,8 @@ test_that("runs give the same people and CPD as sparse for every RNG strategy", 
       runs <- quiet_run(runs_shg(m$rng, "runs", legacy = m$legacy), 2000, yob)
       expect_named(runs, c("people", "cpd"))
       expect_identical(runs$people, sparse[names(runs$people)], info = paste(nm, yob))
-      expect_false("cigarettes_per_day" %in% names(runs$people))
-      expect_identical(runs_to_sparse(runs), sparse$cigarettes_per_day, info = paste(nm, yob))
+      expect_false("cpd_category" %in% names(runs$people))
+      expect_identical(runs_to_sparse(runs), sparse$cpd_category, info = paste(nm, yob))
     }
   }
 })
@@ -82,7 +82,7 @@ test_that("runs work for population data frames", {
   sparse <- runs_shg("RngStream", "sparse")$runSimFromDataFrame(pop)
   runs <- runs_shg("RngStream", "runs")$runSimFromDataFrame(pop)
   expect_identical(runs$people, sparse[names(runs$people)])
-  expect_identical(runs_to_sparse(runs), sparse$cigarettes_per_day)
+  expect_identical(runs_to_sparse(runs), sparse$cpd_category)
 })
 
 test_that("runs work with attach_run_info", {
@@ -100,7 +100,7 @@ test_that("shg_expand_cpd_runs expands runs to person-years", {
   expect_equal(long$person, c(2, 2, 2, 2, 2, 5))
   expect_equal(long$age, c(15, 16, 17, 18, 19, 20))
   expect_equal(long$cpd_category, c(3, 3, 3, 1, 1, 6))
-  expect_equal(long$cigarettes_per_day, c(20, 20, 20, 3, 3, 60))
+  expect_named(long, c("person", "age", "cpd_category"))
   expect_identical(shg_expand_cpd_runs(runs), long)
   expect_equal(nrow(shg_expand_cpd_runs(runs[0, ])), 0)
   expect_error(shg_expand_cpd_runs(data.frame(x = 1)), "cpd_format")
@@ -120,28 +120,28 @@ test_that("shg_join_cpd_runs joins runs to people", {
   x <- list(people = people, cpd = runs)
 
   j <- shg_join_cpd_runs(x)
-  expect_named(j, c("person", "sex", "birth_cohort", "start_age", "end_age",
-                    "cpd_category", "cigarettes_per_day"))
+  expect_named(j, c("person", "sex", "birth_cohort", "start_age", "end_age", "cpd_category"))
   expect_equal(j$person, c(1, 1, 2, 3))
   expect_equal(j$birth_cohort, c(1950, 1950, 1960, 1970))
   expect_equal(j$start_age, c(15, 18, NA, 20))
-  expect_equal(j$cigarettes_per_day, c(20, 3, NA, 60))
+  expect_equal(j$cpd_category, c(3, 1, NA, 6))
   expect_equal(shg_join_cpd_runs(x, keep_never_smokers = FALSE)$person, c(1, 1, 3))
 
   y <- shg_join_cpd_runs(x, "years")
   expect_equal(y$person, c(1, 1, 1, 1, 1, 2, 3))
   expect_equal(y$age, c(15, 16, 17, 18, 19, NA, 20))
-  expect_equal(y$cigarettes_per_day, c(20, 20, 20, 3, 3, NA, 60))
+  expect_named(y, c("person", "sex", "birth_cohort", "age", "cpd_category"))
+  expect_equal(y$cpd_category, c(3, 3, 3, 1, 1, NA, 6))
   expect_equal(nrow(shg_join_cpd_runs(x, "years", keep_never_smokers = FALSE)), 6)
 
   s <- shg_join_cpd_runs(x, "sparse")
-  expect_equal(s$cigarettes_per_day, c("20, 20, 20, 3, 3", "", "60"))
+  expect_equal(s$cpd_category, c("3, 3, 3, 1, 1", "", "6"))
   expect_equal(s[names(people)], people)
 
   none <- list(people = people, cpd = runs[0, ])
   expect_equal(shg_join_cpd_runs(none)$person, 1:3)
   expect_equal(nrow(shg_join_cpd_runs(none, keep_never_smokers = FALSE)), 0)
-  expect_equal(shg_join_cpd_runs(none, "sparse")$cigarettes_per_day, rep("", 3))
+  expect_equal(shg_join_cpd_runs(none, "sparse")$cpd_category, rep("", 3))
 
   expect_error(shg_join_cpd_runs(runs), "list\\(people, cpd\\)")
   expect_error(shg_join_cpd_runs(list(people = people, cpd = data.frame(x = 1))), "cpd_format")

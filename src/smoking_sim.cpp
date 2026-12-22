@@ -640,7 +640,6 @@ void Smoking_Simulator::CalcCigarettesPerDaySwitch() {
    for (short i = 0; i < wYearsAsSmoker && i < 100; i++)
       gdPersonsCPDbyAge[i] = -10;
 
-   static const double cpd_lookup[6] = {3.0, 10.0, 20.0, 30.0, 40.0, 60.0};
    const short endAge = (gwPersonsCessAge == -999) ? 99 : gwPersonsCessAge;
    const long lastCpdRow = nRows - 1;
    double dSumOfCpd = 0;
@@ -651,8 +650,10 @@ void Smoking_Simulator::CalcCigarettesPerDaySwitch() {
          rowIdx = 0;
       else if (rowIdx > lastCpdRow)
          rowIdx = lastCpdRow;
-      const short grp = static_cast<short>(gCpdGroupOverLife[rowIdx]);
-      gdPersonsCPDbyAge[m] = (grp >= 0 && grp < 6) ? cpd_lookup[grp] : 3.0;
+      const long grp = gCpdGroupOverLife[rowIdx];
+      const long cat = (grp >= 0 && grp < nColumns) ? grp : 0;
+      giPersonsCpdCatByAge[m] = (int)cat + 1;
+      gdPersonsCPDbyAge[m] = CpdCategoryValue(cat);
       dSumOfCpd += gdPersonsCPDbyAge[m];
    }
    gdPersonsAvgCPD = dSumOfCpd / (double)wYearsAsSmoker;
@@ -886,9 +887,6 @@ void Smoking_Simulator::CalcCigarettesPerDaySwitchUncached() {
       }
       short m, endAge;
 
-      // Lookup table for CPD conversion (faster than if-else chain)
-      static const double cpd_lookup[6] = {3.0, 10.0, 20.0, 30.0, 40.0, 60.0};
-      
       dSumOfCpd = 0;
       if (gwPersonsCessAge == -999)
          endAge = 99;
@@ -904,9 +902,10 @@ void Smoking_Simulator::CalcCigarettesPerDaySwitchUncached() {
          } else if (rowIdx > lastCpdRow) {
             rowIdx = lastCpdRow;
          }
-         short group = static_cast<short>(cpdGroupOverLife[rowIdx]);
-         // Bounds check and lookup (much faster than cascading if-else)
-         gdPersonsCPDbyAge[m] = (group >= 0 && group < 6) ? cpd_lookup[group] : 3.0;
+         const long group = cpdGroupOverLife[rowIdx];
+         const long cat = (group >= 0 && group < nColumns) ? group : 0;
+         giPersonsCpdCatByAge[m] = (int)cat + 1;
+         gdPersonsCPDbyAge[m] = CpdCategoryValue(cat);
          dSumOfCpd += gdPersonsCPDbyAge[m];
       }
       
@@ -972,13 +971,23 @@ const Smoking_Simulator::NeverMortRow& Smoking_Simulator::GetNeverMortRow(long l
    return gNeverMortRows.emplace(lMortalityOffset, std::move(row)).first->second;
 }
 
+// Cigarettes per day for CPD group lGroup (0-based), for the Burns formula's average CPD.
+double Smoking_Simulator::CpdCategoryValue(long lGroup) const {
+   static const double kDefaultCpd[6] = {3.0, 10.0, 20.0, 30.0, 40.0, 60.0};
+   if (!gdCpdCategoryValues.empty()) {
+      if (lGroup < (long)gdCpdCategoryValues.size()) return gdCpdCategoryValues[lGroup];
+   } else if (gwNumSmokingGrps == 6) {
+      return kDefaultCpd[lGroup];
+   }
+   throw SimException("Error", "CPD category values are needed for the former-smoker formula: set one cigarettes-per-day "
+                               "value per CPD category (cpd_category_values).");
+}
+
 // Mortality columns for this smoker, from their CPD by age (set by CalcCigarettesPerDaySwitch):
 // the column of their CPD category at each smoking age, and for the former-smoker blend the
 // column of the last year they smoked (the age before the quit age, or the initiation age if
 // they quit the year they start). Smoking ages past the CPD output (99) keep the last column.
 void Smoking_Simulator::SetSmokerMortalityColumns() {
-   static const double kCategoryCpd[6] = {3.0, 10.0, 20.0, 30.0, 40.0, 60.0};
-   const int nCategories = 6;
    const short endAge = (gwPersonsCessAge == -999) ? 99 : gwPersonsCessAge;
    long nAges = long(endAge) - long(gwPersonsInitAge) + 1;
    if (nAges > 100) nAges = 100;
@@ -986,10 +995,7 @@ void Smoking_Simulator::SetSmokerMortalityColumns() {
    giNumMortColAges = (int)nAges;
    int maxCol = COL_Current_Q1;
    for (long m = 0; m < nAges; m++) {
-      int cat = 0;
-      for (int c = 1; c < nCategories; c++)
-         if (fabs(gdPersonsCPDbyAge[m] - kCategoryCpd[c]) < fabs(gdPersonsCPDbyAge[m] - kCategoryCpd[cat])) cat = c;
-      giMortColByAge[m] = COL_Current_Q1 + cat;
+      giMortColByAge[m] = COL_Current_Q1 - 1 + giPersonsCpdCatByAge[m];
       if (giMortColByAge[m] > maxCol) maxCol = giMortColByAge[m];
    }
    giFormerMortCol = (gwPersonsCessAge == -999) ? giMortColByAge[nAges - 1]
@@ -2851,11 +2857,11 @@ void Smoking_Simulator::WriteAsText(FILE *pOutStream) {
       else
          wYearsAsSmoker = (gwPersonsCessAge - gwPersonsInitAge) + 1;
 
-      WriteToFile(pOutStream, " Age        Cigarettes per day\n");
+      WriteToFile(pOutStream, " Age        CPD category\n");
 
       for (i=0; i<wYearsAsSmoker; i++) {
          if (i + gwPersonsInitAge < 100) {
-            WriteToFile(pOutStream, " %d         %f\n", (i+gwPersonsInitAge), gdPersonsCPDbyAge[i]);
+            WriteToFile(pOutStream, " %d         %d\n", (i+gwPersonsInitAge), giPersonsCpdCatByAge[i]);
          }
       }
    }
@@ -2964,7 +2970,7 @@ void  Smoking_Simulator::WriteAsXML(FILE *pOutStream) {
          if (i + gwPersonsInitAge < 100) {
             WriteToFile(pOutStream, "<AGE_CPD>\n");
             WriteToFile(pOutStream, "<AGE>\n%d\n</AGE>\n", (i+gwPersonsInitAge));
-            WriteToFile(pOutStream, "<CPD>\n%f\n</CPD>\n", gdPersonsCPDbyAge[i]);
+            WriteToFile(pOutStream, "<CPD>\n%d\n</CPD>\n", giPersonsCpdCatByAge[i]);
             WriteToFile(pOutStream, "</AGE_CPD>\n");
          }
       }
@@ -3001,7 +3007,7 @@ void Smoking_Simulator::WriteAsData(FILE *pOutStream) {
       for (short i = 0; i < wYearsAsSmoker; i++) {
          if (i + gwPersonsInitAge < 100) {
             ptr += fast_itoa(i + gwPersonsInitAge, ptr); *ptr++ = ';';
-            ptr += fast_dtoa2(gdPersonsCPDbyAge[i], ptr); *ptr++ = ';';
+            ptr += fast_itoa(giPersonsCpdCatByAge[i], ptr); *ptr++ = ';';
          }
       }
    }

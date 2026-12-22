@@ -17,12 +17,11 @@ shg_join_cpd_runs(
 \item{shape}{The layout of the result:
 \describe{
 \item{\code{"runs"}}{One row per run: the person's columns followed by
-\code{start_age}, \code{end_age} (inclusive), \code{cpd_category} and
-\code{cigarettes_per_day}.}
+\code{start_age}, \code{end_age} (inclusive) and \code{cpd_category}.}
 \item{\code{"years"}}{One row per person and smoking age: the person's columns
-followed by \code{age}, \code{cpd_category} and \code{cigarettes_per_day}.}
+followed by \code{age} and \code{cpd_category}.}
 \item{\code{"sparse"}}{One row per person, as \code{cpd_format = "sparse"} returns:
-\code{people} plus a \code{cigarettes_per_day} string with one value per smoking
+\code{people} plus a \code{cpd_category} string with one category per smoking
 age, \code{""} for never smokers.}
 }}
 
@@ -34,7 +33,7 @@ everyone appears. If \code{FALSE}, they are left out. Ignored for \code{"sparse"
 A \code{data.frame}. For \code{"runs"} and \code{"years"}, the first column is
 \code{person} (row number in \code{x$people}), followed by the columns of
 \code{x$people} and the CPD columns described under \code{shape}; rows are ordered by
-person, then age. For \code{"sparse"}, \code{x$people} with a \code{cigarettes_per_day}
+person, then age. For \code{"sparse"}, \code{x$people} with a \code{cpd_category}
 character column, identical to what \code{cpd_format = "sparse"} returns for the
 same run.
 }

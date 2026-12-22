@@ -2,6 +2,16 @@
 
 ## 7.2.0 (unreleased)
 
+### CPD output as category indexes (output format change)
+
+- Every CPD output now reports **category indexes** (1, 2, ...), the categories of the CPD input file, instead of cigarettes per day. What an index stands for is up to the user (with the bundled NHIS-2018 inputs, 1 to 6 are 3, 10, 20, 30, 40 and 60 cigarettes per day).
+  - `"sparse"` and `"legacy"`: the column is renamed from `cigarettes_per_day` to `cpd_category` and holds indexes (`"3, 3, 2"`, `"17 (3), 18 (3)"`). The rename makes scripts that read `cigarettes_per_day` fail loudly instead of silently using indexes as cigarettes.
+  - `shg_expand_cpd_runs()` and `shg_join_cpd_runs()` no longer add a `cigarettes_per_day` column; `"sparse"` joins use `cpd_category`.
+  - File output and legacy XML (`<CPD>`) write the index as an integer.
+- CPD files may have any number of categories. The mortality file needs a `CS_CAT` column for each.
+- New `cpd_category_values`: cigarettes per day for each category, used only by the former-smoker Burns formula (which needs a person's average CPD). The default, 3, 10, 20, 30, 40, 60, applies to 6 categories; with any other number a run stops with an error until it is set. Saved in configs when set.
+- Simulated results are unchanged: the stored golden outputs match once their CPD values are converted to indexes.
+
 ### Smoker mortality now depends on how much each person smokes (results change)
 
 - **The bug.** Mortality for current and former smokers ignored smoking intensity. The mortality file has a never-smoker column (`NS`) and one current-smoker column per CPD category (`CS_CAT1` = 3 cigarettes per day, ..., `CS_CAT6` = 60). The code that picked a smoker's column was lost when CPD became year-by-year categories, so every smoker's risk came from `CS_CAT1`, read one year of age too late (age + 1), and `CS_CAT6` was never loaded. Present since the 6.3.3.1 engine source.
@@ -31,7 +41,7 @@
 
 ### CPD runs output and faster simulations
 
-- New `cpd_format = "runs"` returns `list(people, cpd)`. `people` is the usual data frame without the `cigarettes_per_day` column. `cpd` has one row per run of consecutive ages in one CPD category (`person`, `start_age`, `end_age`, `cpd_category`, where categories 1 to 6 stand for 3, 10, 20, 30, 40 and 60 cigarettes per day). Smokers average about two runs each, so this is much smaller than one value per year. It is also nearly as fast as `cpd_format = "none"`, because worker threads build the runs and no R string is created per smoker. `shg_expand_cpd_runs()` expands the runs to one row per person and age. `"sparse"` stays the default.
+- New `cpd_format = "runs"` returns `list(people, cpd)`. `people` is the usual data frame without the CPD column. `cpd` has one row per run of consecutive ages in one CPD category (`person`, `start_age`, `end_age`, `cpd_category`). Smokers average about two runs each, so this is much smaller than one value per year. It is also nearly as fast as `cpd_format = "none"`, because worker threads build the runs and no R string is created per smoker. `shg_expand_cpd_runs()` expands the runs to one row per person and age. `"sparse"` stays the default.
 - New `shg_join_cpd_runs()` puts a `"runs"` result back into one data frame, ready to analyse or write to CSV: `shape = "runs"` (default; one row per run with the person's columns), `"years"` (one row per person and smoking age) or `"sparse"` (one row per person with the CPD string, identical to `cpd_format = "sparse"`). Never smokers get one row with `NA` CPD columns unless `keep_never_smokers = FALSE`.
 - `"sparse"` stays the default. The README and help pages now recommend `cpd_format = "runs"` with `shg_join_cpd_runs()` for large runs. Per 1M people at 10 threads, `"runs"` takes 0.05 s against 0.14 s for `"sparse"`, and 0.11 s including the join.
 - Faster runs with identical output (all golden-output tests unchanged):

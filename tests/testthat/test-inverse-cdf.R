@@ -38,7 +38,7 @@ icdf_summaries <- function(res) {
     death_age = p$age_at_death[died],
     death_age_never = p$age_at_death[died & !ever],
     # One value per smoker: a smoker's years are strongly correlated, so years are not independent.
-    avg_cpd = as.numeric(tapply(long$cigarettes_per_day, long$person, mean)),
+    avg_cpd = as.numeric(tapply(c(3, 10, 20, 30, 40, 60)[long$cpd_category], long$person, mean)),
     runs = as.numeric(table(factor(res$cpd$person, levels = which(ever))))
   )
 }
