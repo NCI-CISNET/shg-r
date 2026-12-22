@@ -20,7 +20,7 @@ includes a \code{results} block (\code{content_md5}, \code{summary}) and a singl
 (see run bundles from \code{\link{shg_run}} with \code{attach_run_info = TRUE}).
 Summary uses \code{never_smokers} / \code{ever_smokers} with \code{count} and
 \code{fraction} (YAML reserves bare \code{n}); \code{ever_smokers$cpd_mode} is the
-most common rounded CPD among ever smokers. Mean/sd blocks use \code{n_obs}
+most common CPD category among ever smokers. Mean/sd blocks use \code{n_obs}
 (finite values excluding \code{-999}). Initiation and cessation means are among
 ever smokers only; \code{age_at_death$ever_smokers} holds death-age stats (not the
 same list as top-level \code{ever_smokers}). \code{age_at_death} subgroup

@@ -13,8 +13,7 @@ shg_expand_cpd_runs(x)
 \value{
 A \code{data.frame} with one row per person and smoking year, ordered by
 person then age, and columns \code{person} (row number in \code{people}),
-\code{age}, \code{cpd_category} (1 to 6) and \code{cigarettes_per_day} (3, 10,
-20, 30, 40 or 60). Never smokers have no rows.
+\code{age} and \code{cpd_category}. Never smokers have no rows.
 }
 \description{
 With \code{cpd_format = "runs"}, simulations return \code{list(people, cpd)}. In
@@ -22,8 +21,8 @@ With \code{cpd_format = "runs"}, simulations return \code{list(people, cpd)}. In
 category. This helper expands the runs into one row per person and age.
 }
 \details{
-CPD categories 1 to 6 stand for 3, 10, 20, 30, 40 and 60 cigarettes per day:
-the values the \code{"sparse"} and \code{"legacy"} formats report.
+CPD is reported as category indexes (1, 2, ...), the categories of the CPD input file;
+what each index stands for is up to the user.
 }
 \examples{
 shg <- new(SHGInterface)

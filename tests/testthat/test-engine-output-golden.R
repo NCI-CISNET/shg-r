@@ -20,8 +20,8 @@ test_that("legacy RngStream output is unchanged from stored golden results", {
   # results bit-identical, and legacy_rng_streams = TRUE must keep reproducing them.
   golden <- readRDS(test_path("fixtures", "engine-output-golden.rds"))
 
-  expect_identical(.golden_run(1950, TRUE), golden$cohort_1950)
-  expect_identical(.golden_run(2010, TRUE), golden$cohort_2010)
+  expect_identical(.golden_run(1950, TRUE), golden_cpd_as_index(golden$cohort_1950))
+  expect_identical(.golden_run(2010, TRUE), golden_cpd_as_index(golden$cohort_2010))
 })
 
 test_that("per-person (CRN) RngStream output is unchanged from stored golden results", {
@@ -33,6 +33,6 @@ test_that("per-person (CRN) RngStream output is unchanged from stored golden res
   # sample each event by inverse CDF. Regenerated for engine 6.8.0.
   golden <- readRDS(test_path("fixtures", "engine-output-golden-crn.rds"))
 
-  expect_identical(.golden_run(1950, FALSE), golden$cohort_1950)
-  expect_identical(.golden_run(2010, FALSE), golden$cohort_2010)
+  expect_identical(.golden_run(1950, FALSE), golden_cpd_as_index(golden$cohort_1950))
+  expect_identical(.golden_run(2010, FALSE), golden_cpd_as_index(golden$cohort_2010))
 })

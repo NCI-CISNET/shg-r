@@ -905,7 +905,7 @@ test_that("cpd_format = none produces no CPD column", {
   
   expect_equal(nrow(result), N)
   expect_true("smoking_initiation_age" %in% names(result))
-  expect_false("cigarettes_per_day" %in% names(result))
+  expect_false("cpd_category" %in% names(result))
 })
 
 test_that("cpd_format = sparse produces compact CPD", {
@@ -921,11 +921,11 @@ test_that("cpd_format = sparse produces compact CPD", {
   df <- test_pop_df(N)
   result <- shg$runSimFromDataFrame(df)
   
-  expect_true("cigarettes_per_day" %in% names(result))
+  expect_true("cpd_category" %in% names(result))
   # Sparse format should NOT have parentheses (no age info)
   smoker_idx <- which(result$smoking_initiation_age != -999)[1]
   if (!is.na(smoker_idx)) {
-    cpd <- result$cigarettes_per_day[smoker_idx]
+    cpd <- result$cpd_category[smoker_idx]
     expect_false(grepl("\\(", cpd), info = "Sparse format should not contain parentheses")
   }
 })
@@ -943,11 +943,11 @@ test_that("cpd_format = legacy produces age-cpd format", {
   df <- test_pop_df(N)
   result <- shg$runSimFromDataFrame(df)
   
-  expect_true("cigarettes_per_day" %in% names(result))
+  expect_true("cpd_category" %in% names(result))
   # Legacy format should have parentheses (with age info)
   smoker_idx <- which(result$smoking_initiation_age != -999)[1]
   if (!is.na(smoker_idx)) {
-    cpd <- result$cigarettes_per_day[smoker_idx]
+    cpd <- result$cpd_category[smoker_idx]
     expect_true(grepl("\\(", cpd), info = "Full format should contain parentheses")
   }
 })
@@ -989,9 +989,9 @@ test_that("sparse and legacy produce equivalent CPD values", {
   # Extract CPD values from both formats and compare
   for (i in 1:min(10, N)) {
     if (result_sparse$smoking_initiation_age[i] != -999) {
-      sparse_vals <- as.numeric(strsplit(result_sparse$cigarettes_per_day[i], ", ")[[1]])
+      sparse_vals <- as.numeric(strsplit(result_sparse$cpd_category[i], ", ")[[1]])
       legacy_vals <- as.numeric(gsub(".*\\(([0-9.]+)\\)", "\\1", 
-                                     strsplit(result_legacy$cigarettes_per_day[i], ", ")[[1]]))
+                                     strsplit(result_legacy$cpd_category[i], ", ")[[1]]))
       expect_equal(sparse_vals, legacy_vals, info = paste("Individual", i))
     }
   }
