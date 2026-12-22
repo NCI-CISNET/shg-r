@@ -224,6 +224,22 @@ shg$rng_strategy <- "MersenneTwister"
 MT_SIM <- shg$runSimFromFixedValues(N, 0, 0, 1940)
 ```
 
+## Smoker Mortality
+
+The mortality file has a never-smoker column (`NS`) and one current-smoker column per CPD category (`CS_CAT1` = 3 cigarettes per day, ..., `CS_CAT6` = 60). Since engine 6.9.0:
+
+- current smokers use the column of the CPD category nearest their average CPD;
+- former smokers use the Burns excess-risk formula, blending `NS` with the column of their category in the last year before quitting;
+- both are read at the person's age.
+
+Earlier engines used `CS_CAT1` at age + 1 for every smoker. To reproduce results from before the fix:
+
+```r
+shg$legacy_mortality_lookup <- TRUE
+```
+
+`demo("smoker-mortality-columns", package = "SmokingHistoryGenerator")` shows which column each smoker gets, checks the rules by experiment, and compares mean age at death before and after.
+
 ## CPD Output Format
 
 The `cpd_format` property controls how cigarettes-per-day data is returned:

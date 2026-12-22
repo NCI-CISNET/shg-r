@@ -154,7 +154,9 @@ class Smoking_Simulator {
       enum SmokingIntensity {SMKR_Light = 0, SMKR_LgtMed, SMKR_Medium, SMKR_MedHvy, SMKR_Heavy, SMKR_NumGroups, SMKR_Uninitialized};
 
       // Columns in the mortality parameter file (all-cause or other-cause, etc.)
-      enum MortalityColumns {COL_Never = 0, COL_Current_Q1, COL_Current_Q2, COL_Current_Q3, COL_Current_Q4, COL_Current_Q5, COL_NumColumns};
+      // Mortality file columns after RACE/SEX/YOB/AGE: NS, then one current-smoker column per CPD
+      // category (CS_CAT1, CS_CAT2, ...). The number of columns is read from the file.
+      enum MortalityColumns {COL_Never = 0, COL_Current_Q1};
 
       // These 2 enums are used to write the input tag for the web version output
       enum Sex {SEX_Male = 0, SEX_Female, NUM_SEXES};
@@ -303,6 +305,21 @@ class Smoking_Simulator {
       // one draw per year, with far fewer draws. Off for shared streams (MersenneTwister,
       // legacy RngStream), which keep one draw per year so earlier results reproduce.
       bool gbInverseCdf = false;
+      // Smoker mortality columns. By default a current smoker's yearly risk comes from the
+      // column of the CPD category nearest their average CPD, and a former smoker's Burns
+      // excess-risk blend uses the column of their category in the last year before quitting,
+      // both at the person's age. gbLegacyMortalityLookup restores the pre-6.9.0 lookup,
+      // CS_CAT1 at age + 1 for every smoker, to reproduce earlier results.
+      bool gbLegacyMortalityLookup = false;
+      int giCurrMortCol = COL_Current_Q1;    // column for current-smoker years
+      int giFormerMortCol = COL_Current_Q1;  // column for the former-smoker blend
+      void SetSmokerMortalityColumns();
+      double SmokerMortalityProb(long lMortalityLocation, int iCol) const {
+         if (!gbLegacyMortalityLookup) return gdMortalityProbs[lMortalityLocation + iCol];
+         // The old lookup read past the end of a 6-column row: CS_CAT1 of the next age row.
+         const long idx = lMortalityLocation + glMortTabAgeOffset + COL_Current_Q1;
+         return idx < long(gwNumRaceValues) * glMortTabRaceOffset ? gdMortalityProbs[idx] : -1;
+      }
       double gdMortU = 0, gdMortS = 1;  // this person's mortality uniform and survival so far
       // Inverse CDF, never-smoker mortality: survival from the first mortality age, by table row
       // (race, sex, birth year). S[i] is survival through age gwMinMortalityAge + i, built with

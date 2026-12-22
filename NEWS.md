@@ -2,6 +2,17 @@
 
 ## 7.2.0 (unreleased)
 
+### Smoker mortality uses each smoker's own CPD category (results change)
+
+- Fixes a long-standing bug: mortality for current and former smokers did not depend on how much they smoked. Every smoker's risk came from the `CS_CAT1` (3 cigarettes per day) column of the mortality file, read one year of age too late (age + 1), and `CS_CAT6` was never read.
+- Current smokers now use the column of the CPD category nearest their average CPD over the smoking ages that are output (initiation to quitting, or to age 99 if they never quit; an average exactly halfway between two categories takes the higher one).
+- Former smokers' Burns excess-risk blend now uses the column of their category in the last year before quitting (the initiation age if they quit the year they start).
+- Both are read at the person's age. Never smokers are unchanged. With the bundled inputs (men born 1950), mean age at death changes by +0.4 years for 3/day smokers and by -0.8 to -4.4 years for 10 to 60/day smokers.
+- `legacy_mortality_lookup = TRUE` restores the old lookup and reproduces earlier results exactly. Configs with `config_version` 1.0 or 1.1 load with `TRUE`; `getConfig()` now writes `config_version` 1.2 with the new field.
+- The number of smoking-status columns is read from the mortality file instead of being fixed at six. With the new lookup the file needs one `CS_CAT` column per CPD category; a run stops with an error before simulating if it does not.
+- `demo("smoker-mortality-columns")` shows the column each smoker gets and checks the rules by experiment.
+- Engine build id is now `6.9.0`.
+
 ### Xoshiro256 random number strategy (opt-in)
 
 - New `rng_strategy = "Xoshiro256"` uses xoshiro256++ with per-person streams, so like the default `RngStream` it gives common random numbers: results do not depend on `number_of_segments` or `num_threads`, and a scenario change leaves unaffected people's draws unchanged.
