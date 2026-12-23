@@ -201,16 +201,29 @@ pop <- list(
 
 # The following are default configuration values; change as needed
 shg$rng_strategy <- "RngStream"
-shg$number_of_segments <- -1  # -1 = auto, or set explicit value for reproducibility
+shg$number_of_segments <- -1  # -1 = auto; results are the same for any value (see below)
 shg$num_threads <- -1         # -1 = auto (all cores), 1 = single-threaded
 
 RNGSTREAM_SIM_POP <- shg$runSimFromDataFrame(pop)
 ```
 
-**Note on RNG strategies:**
+**RNG strategies:**
 
-- **RngStream** (default): Recommended for all use cases, especially multi-segment and parallel simulations. Supports multiple segments and multi-threading while maintaining IID properties.
-- **MersenneTwister**: Legacy RNG for backward compatibility. **Restricted to single-segment, single-threaded execution** due to limitations in maintaining IID properties across segments. Attempting to use MersenneTwister with `number_of_segments > 1` or `num_threads != 1` will result in an error.
+| `rng_strategy` | Streams | Threads | Use when |
+|---|---|---|---|
+| `"RngStream"` (default) | one set per person | any | Default. MRG32k3a substreams, which are provably non-overlapping. |
+| `"Xoshiro256"` | one set per person | any | Opt-in, roughly 1.5–1.8× faster. See the note on stream overlap below. |
+| `"RngStream"` with `legacy_rng_streams = TRUE` | shared per segment | any | Reproducing results from SmokingHistoryGenerator 7.0.0 and earlier. Use the same `number_of_segments` as the original run. |
+| `"MersenneTwister"` | shared | 1 only | Reproducing the legacy command line version (see below). |
+
+With per-person streams (the default `RngStream` since 7.1.0, and `Xoshiro256`), each person's random numbers depend only on the seed and their position in the run:
+
+- Results are identical for any `number_of_segments` or `num_threads`.
+- Comparing scenarios uses **common random numbers**: people a change doesn't affect keep exactly the same history, so differences between scenarios have much less simulation noise.
+
+`legacy_rng_streams` only applies to `RngStream`. Setting it to `TRUE` with another strategy is an error.
+
+`Xoshiro256` seeds each person's streams by hashing the seed and the person's index, rather than splitting one sequence into provably separate parts as `RngStream` does. Streams could overlap in principle, but with a period of 2^256 and a few hundred draws per person, the chance is below 1e-50 even for 10 billion people. Use `RngStream` if your work needs the formal guarantee.
 
 If you want to produce identical results as with legacy versions of the SHG command line version (v6.3.5 and earlier), you must select the Mersenne Twister strategy:
 
@@ -264,11 +277,46 @@ File output matches CLI's data format (semicolon-separated).
 
 ## Random number generator seeds
 
-Set seeds on the `SHGInterface` before running (for example `shg$seed_init`, `shg$seed_cess`, `shg$seed_mortality`, `shg$seed_misc`). Use `getReproConfig()` after a run to inspect the effective values used. See `?SHGInterface` and `?getReproConfig`.
+Each strategy has its own seed setting. Only the one for the current `rng_strategy` is used, and that one is saved as `seeds` in configs:
+
+```r
+shg$rngstream_seed <- rep(12345, 6)  # RngStream: 6 whole numbers (the default)
+shg$xoshiro_seed <- 12345            # Xoshiro256: 1 whole number in [0, 2^53) (the default)
+shg$mt_seeds <- c(1898587603, 1468371936, 1551308340, 1590227640)  # MersenneTwister: 4 values (the default)
+```
+
+Use `getReproConfig()` after a run to see the values actually used. See `?SHGInterface` and `?getReproConfig`.
 
 ## Configuration management
 
 Use `shg_apply_config()` for intent-oriented updates, `getConfig()` / `useConfig()` to read or replace settings, and `shg_write_config_yaml()` / `shg_load_config()` to save or reload portable YAML for exact reruns.
+
+### Config version
+
+Every config written by `getConfig()`, `getReproConfig()` or `shg_write_config_yaml()` starts with `config_version`. The current version is `1.1`; it added `legacy_rng_streams`. For example:
+
+```yaml
+config_version: '1.1'
+rng_strategy: RngStream
+legacy_rng_streams: no
+number_of_segments: -1
+num_threads: -1
+seeds:
+- 12345
+- 12345
+- 12345
+- 12345
+- 12345
+- 12345
+```
+
+You don't normally set `config_version` yourself; leave it as written. When a config is loaded:
+
+- **`1.1`, or no `config_version`:** treated as the current format.
+- **`1.0`** (written by SmokingHistoryGenerator 7.0.0 and earlier): an `RngStream` config without a `legacy_rng_streams` entry loads with `legacy_rng_streams = TRUE`, so it reproduces its original results.
+- **Any other version:** loads with a warning that it may not be fully supported.
+
+To rerun an old `1.0` config with the new per-person streams instead, add `legacy_rng_streams: no` to it.
 
 ## Contributors
 
