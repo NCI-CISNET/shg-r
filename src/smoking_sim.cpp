@@ -569,17 +569,68 @@ void Smoking_Simulator::CalcCigarettesPerDaySwitch() {
       const long endNeeded = (gwPersonsCessAge == -999) ? 99 : gwPersonsCessAge;
       if (endNeeded < lastCalAge) lastCalAge = endNeeded;
    }
-   for (long calAge = gwPersonsInitAge; calAge <= lastCalAge; calAge++) {
-      const long rowOff = calAge - gwCpdMinAge;
-      const double* cum = (calAge == gwPersonsInitAge)
-         ? &tables.initCum[rowOff * nColumns]
-         : &tables.switchCum[(rowOff * nColumns + group) * nColumns];
-      const double roll = GetNextRandForIndiv();
-      long g = 0;
-      for (long j = 0; j < nColumns; j++)
-         g += (roll > cum[j]) ? 1 : 0;
-      group = (g >= nColumns) ? nColumns - 1 : g;
-      gCpdGroupOverLife[rowOff] = group;
+   if (gbInverseCdf) {
+      // Inverse-CDF sampling of the same year-by-year chain: one draw for how long the person
+      // keeps their group (the first age where uStay > the probability of staying so far), and one
+      // for the group they move to, chosen among the others in proportion to their probabilities.
+      // Group probabilities from a cumulative row, matching the per-year draw: the last group
+      // also takes any mass the row leaves above its final cumulative value.
+      auto prob = [nColumns](const double* cum, long j) {
+         const double lo = (j == 0) ? 0.0 : cum[j - 1];
+         const double hi = (j == nColumns - 1) ? 1.0 : cum[j];
+         const double p = hi - lo;
+         return p > 0 ? p : 0.0;
+      };
+      // Initial group: one draw, as before.
+      long rowOff = gwPersonsInitAge - gwCpdMinAge;
+      {
+         const double* cum = &tables.initCum[rowOff * nColumns];
+         const double roll = GetNextRandForIndiv();
+         long g = 0;
+         for (long j = 0; j < nColumns; j++) g += (roll > cum[j]) ? 1 : 0;
+         group = (g >= nColumns) ? nColumns - 1 : g;
+         gCpdGroupOverLife[rowOff] = group;
+      }
+      double uStay = GetNextRandForIndiv(), sStay = 1.0;
+      for (long calAge = gwPersonsInitAge + 1; calAge <= lastCalAge; calAge++) {
+         rowOff = calAge - gwCpdMinAge;
+         const double* cum = &tables.switchCum[(rowOff * nColumns + group) * nColumns];
+         const double stay = prob(cum, group);
+         sStay *= stay;
+         if (uStay > sStay) {
+            const double leave = 1.0 - stay;
+            const double target = GetNextRandForIndiv() * leave;
+            double acc = 0.0;
+            long next = -1, lastPos = -1;
+            for (long j = 0; j < nColumns; j++) {
+               if (j == group) continue;
+               const double p = prob(cum, j);
+               if (p <= 0) continue;
+               lastPos = j;
+               acc += p;
+               if (target < acc) { next = j; break; }
+            }
+            if (next < 0) next = (lastPos >= 0) ? lastPos : group;
+            group = next;
+            uStay = GetNextRandForIndiv();
+            sStay = 1.0;
+         }
+         gCpdGroupOverLife[rowOff] = group;
+      }
+   } else {
+      // One draw per year (shared streams).
+      for (long calAge = gwPersonsInitAge; calAge <= lastCalAge; calAge++) {
+         const long rowOff = calAge - gwCpdMinAge;
+         const double* cum = (calAge == gwPersonsInitAge)
+            ? &tables.initCum[rowOff * nColumns]
+            : &tables.switchCum[(rowOff * nColumns + group) * nColumns];
+         const double roll = GetNextRandForIndiv();
+         long g = 0;
+         for (long j = 0; j < nColumns; j++)
+            g += (roll > cum[j]) ? 1 : 0;
+         group = (g >= nColumns) ? nColumns - 1 : g;
+         gCpdGroupOverLife[rowOff] = group;
+      }
    }
 
    const short wYearsAsSmoker = (gwPersonsCessAge == -999)
@@ -926,7 +977,7 @@ short Smoking_Simulator::GetAgeOfDeathFromMortality(short wStartAge, short wEndA
       for (wCurrentAge = wStartAge; wCurrentAge < wEndAge && bPersonAlive && !bWentPastData; wCurrentAge++) {
 
          lMortalityLocation = (long(wCurrentAge-gwMinMortalityAge)*glMortTabAgeOffset) + lMortalityOffset;
-         dCurrMortalityRand = GetNextMortalityRand(); //Get random value from 0 to 1 range.
+         if (!gbInverseCdf) dCurrMortalityRand = GetNextMortalityRand(); //Get random value from 0 to 1 range.
          
          // Prefetch next 2 iterations
          if (__builtin_expect(wCurrentAge + 2 < wEndAge, 1)) {
@@ -969,7 +1020,14 @@ short Smoking_Simulator::GetAgeOfDeathFromMortality(short wStartAge, short wEndA
                throw SimException("Error", sErrorMessage);
          }
 
-         if (__builtin_expect(dCurrMortalityRand <= dCurrMortTabProb, 0)) {
+         bool died;
+         if (gbInverseCdf) {
+            if (dCurrMortTabProb > 0) gdMortS *= (1.0 - dCurrMortTabProb);
+            died = gdMortU > gdMortS;
+         } else {
+            died = dCurrMortalityRand <= dCurrMortTabProb;
+         }
+         if (__builtin_expect(died, 0)) {
             bPersonAlive = false;
             wReturnAge = wCurrentAge;
          }
@@ -2404,10 +2462,12 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
       // 3 instances in which scanning the initiation loop stops
       // Person initiates smoking, person surpasses max initiation age for their cohort,
       // person surpasses overall max initiation age,
+      const double uInit = gbInverseCdf ? GetNextInitRand() : 0.0;
+      double sInit = 1.0;
       while (__builtin_expect(!bPersonInitiated && !bPassedCohortMaxAge && (wCurrentAge <= gwMaxInitiationAge), 1)) {
 
          // Get Initiation Probabilities
-         dCurrInitiationRand = GetNextInitRand(); // Get random value from 0 to 1 range.
+         if (!gbInverseCdf) dCurrInitiationRand = GetNextInitRand(); // Get random value from 0 to 1 range.
          long curr_offset = (wCurrentAge - gwMinInitiationAge) + wSearchOffset;
          dCurrInitiationProb = gdInitiationProbs[curr_offset];
          
@@ -2422,7 +2482,14 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
             bCanInitiate = false;
          }
 
-         if (__builtin_expect(dCurrInitiationRand <= dCurrInitiationProb && bCanInitiate, 0)) {
+         bool initEvent;
+         if (gbInverseCdf) {
+            if (bCanInitiate && dCurrInitiationProb > 0) sInit *= (1.0 - dCurrInitiationProb);
+            initEvent = uInit > sInit;
+         } else {
+            initEvent = dCurrInitiationRand <= dCurrInitiationProb && bCanInitiate;
+         }
+         if (__builtin_expect(initEvent, 0)) {
             gwPersonsInitAge = wCurrentAge;
             bPersonInitiated = true;
          }
@@ -2455,6 +2522,8 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
          const long cohort_cess_offset = wYOBCohortGroup * gwCessProbYOBOffset;
          wSearchOffset = race_cess_offset + sex_cess_offset + cohort_cess_offset;
 
+         const double uCess = gbInverseCdf ? GetNextCessRand() : 0.0;
+         double sCess = 1.0;
          while (__builtin_expect(!bPersonQuit && !bPassedCohortMaxAge && (wCurrentAge <= gwMaxCessationAge), 1)) {
 
             // If ImmediateCessation is turned on, check if the current year (birth year + current age) is
@@ -2463,7 +2532,7 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
                bForceCessation = true;
             }
 
-            dCurrCessationRand = GetNextCessRand();
+            if (!gbInverseCdf) dCurrCessationRand = GetNextCessRand();
             long curr_offset = (wCurrentAge-gwMinCessationAge)+wSearchOffset;
             dCurrCessationProb = gdCessationProbs[curr_offset];
             
@@ -2472,7 +2541,15 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
                __builtin_prefetch(&gdCessationProbs[curr_offset + 2], 0, 3);
             }
 
-            if (__builtin_expect(dCurrCessationRand <= dCurrCessationProb || bForceCessation, 0)) {
+            bool cessEvent;
+            if (gbInverseCdf) {
+               if (bForceCessation) sCess = 0.0;
+               else if (dCurrCessationProb > 0) sCess *= (1.0 - dCurrCessationProb);
+               cessEvent = uCess > sCess;
+            } else {
+               cessEvent = dCurrCessationRand <= dCurrCessationProb || bForceCessation;
+            }
+            if (__builtin_expect(cessEvent, 0)) {
                gwPersonsCessAge  = wCurrentAge;
                bPersonQuit = true;
             }
@@ -2495,6 +2572,9 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
       // Loop through their entire life and check the probablility that the
       // person will die that year based on their smoking status in that year
       // Routine to use varies based on persons smoking history
+
+      // Inverse-CDF: one uniform for death, carried across the never/current/former phases below.
+      if (gbInverseCdf) { gdMortU = GetNextMortalityRand(); gdMortS = 1.0; }
 
       // People who never smoke
       if (__builtin_expect(!bPersonInitiated, 0)) {

@@ -33,9 +33,10 @@ class PerPersonRngStreamRNG : public RNG_Strategy {
     static constexpr uint64_t C1 = 209ULL, C2 = 22853ULL;
     static constexpr int kStreams = 4;
     // Draws generated per refill. A person begins a fresh substream for every stream, so the
-    // unused tail of a buffer is thrown away; 8 wastes less than 16 (about 10% faster at one
-    // thread) and gives the same numbers, because the sequence does not depend on buffering.
-    static constexpr int kBuf = 8;
+    // unused tail of a buffer is thrown away. With inverse-CDF sampling most streams need only
+    // one or a few draws per person, so a small buffer wastes least. The numbers do not depend
+    // on the buffer size.
+    static constexpr int kBuf = 4;
 
     struct Stream {
         uint64_t b[6];  // start of the current substream

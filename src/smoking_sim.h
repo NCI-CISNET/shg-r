@@ -296,6 +296,14 @@ class Smoking_Simulator {
       // false for shared streams (MersenneTwister, legacy RngStream), where every draw shifts
       // the next person's numbers.
       bool gbPerPersonRng = false;
+      // Per-person RNG streams only: inverse-CDF sampling. Each event (initiation, cessation,
+      // death, and each CPD category change) uses one uniform u: with S(a) the probability of no
+      // event through age a (the product of 1 - p over the yearly probabilities p), the event
+      // happens at the first age where u > S(a). This samples exactly the same distribution as
+      // one draw per year, with far fewer draws. Off for shared streams (MersenneTwister,
+      // legacy RngStream), which keep one draw per year so earlier results reproduce.
+      bool gbInverseCdf = false;
+      double gdMortU = 0, gdMortS = 1;  // this person's mortality uniform and survival so far
    
    private:
       // Data loading statistics (for warnings/info)

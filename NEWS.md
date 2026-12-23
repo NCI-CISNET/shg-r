@@ -28,6 +28,23 @@
 
   `legacy_rng_streams = TRUE` runs are unchanged apart from the smaller fixed cost.
 
+### Inverse-CDF sampling for per-person streams (results change)
+
+- With per-person streams (`RngStream` by default, and `Xoshiro256`), each event now uses a single random number instead of one per year of age. Initiation, cessation and death each use one uniform u; the event happens at the first age where u exceeds S(a), the probability of no event through age a (the product of 1 − p over the yearly probabilities). CPD uses one draw for how long a person keeps their category and one for the category they move to. Draws per person fall from about 150 to about 7.
+- This samples exactly the same distributions as one draw per year. In checks with 400k–4M people per arm, all distributions agreed within sampling error: initiation, cessation and death ages (overall and by smoking status), CPD category by age, average CPD and runs per smoker. New tests in `test-inverse-cdf.R` check this.
+- Scenario comparisons keep common random numbers. Each event has its own random number, so a scenario such as `immediate_cessation_year` leaves everything before it unchanged for every person.
+- **Results differ for the same seed** from 7.2.0-rc.1 and the 7.1.0 per-person streams. `legacy_rng_streams = TRUE` (one draw per year, shared streams) and `MersenneTwister` are unchanged and still reproduce 7.0.0. Engine build id is now `6.8.0`.
+- Faster, most of all for the default `RngStream`. Timings for 1M people, `cpd_format = "runs"`, same setup as above:
+
+  | Strategy | Threads | One draw per year | Inverse CDF |
+  |---|---|---|---|
+  | `RngStream` (default) | 1 | 1.33 s | 0.66 s |
+  | `RngStream` (default) | 10 | 0.21 s | 0.13 s |
+  | `Xoshiro256` | 1 | 0.73 s | 0.50 s |
+  | `Xoshiro256` | 10 | 0.13 s | 0.11 s |
+
+  With the default `cpd_format = "sparse"`, `RngStream` at 10 threads takes 0.29 s (0.47 s in 7.2.0-rc.1). The per-person `RngStream` buffer is now 4 draws.
+
 ## 7.1.0 (unreleased)
 
 ### Common random numbers (RngStream default changes results)

@@ -1177,6 +1177,7 @@ RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int 
    if (rng_strategy == "MersenneTwister") {
       qSimulator->gbSkipOversampling = false;  // MT: keep oversampling for backwards compatibility
       qSimulator->gbPerPersonRng = false;
+      qSimulator->gbInverseCdf = false;
       if (mt_seeds.size() == 4) {
          qSimulator->setRNGStrategy(new MersenneTwisterRNG(
             mt_seed_to_engine_arg(mt_seeds[0]),
@@ -1193,6 +1194,7 @@ RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int 
       // Always per-person streams; legacy_rng_streams does not apply.
       qSimulator->gbSkipOversampling = true;
       qSimulator->gbPerPersonRng = true;
+      qSimulator->gbInverseCdf = true;
       PerPersonXoshiroRNG* rng = new PerPersonXoshiroRNG(static_cast<uint64_t>(xoshiro_seed));
       qSimulator->setRNGStrategy(rng);
       return rng;
@@ -1210,6 +1212,7 @@ RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int 
       // so oversampling (which only decorrelated shared streams) is unnecessary.
       qSimulator->gbSkipOversampling = true;
       qSimulator->gbPerPersonRng = true;
+      qSimulator->gbInverseCdf = true;
       PerPersonRngStreamRNG* rng = new PerPersonRngStreamRNG(haveSeed ? seed_array : nullptr);
       qSimulator->setRNGStrategy(rng);
       return rng;
@@ -1219,6 +1222,7 @@ RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int 
    // OversamplePRNGs each person; buffer preserves the MRG32k3a sequence).
    qSimulator->gbSkipOversampling = false;
    qSimulator->gbPerPersonRng = false;
+   qSimulator->gbInverseCdf = false;
    RngStreamRNG* baseRng = haveSeed ? new RngStreamRNG(seed_array) : new RngStreamRNG();
    qSimulator->setRNGStrategy(new BufferedRngStreamRNG(baseRng, 10000, true));
    qSimulator->incrementSubstreams(segmentNumber);

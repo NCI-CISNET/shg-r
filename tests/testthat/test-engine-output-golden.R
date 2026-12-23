@@ -27,7 +27,8 @@ test_that("per-person (CRN) RngStream output is unchanged from stored golden res
   data_folder <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
   skip_if_not(nzchar(data_folder) && dir.exists(data_folder))
 
-  # Same settings with the default per-person substreams (legacy_rng_streams = FALSE).
+  # Same settings with the default per-person substreams (legacy_rng_streams = FALSE), which
+  # sample each event by inverse CDF. Regenerated for engine 6.8.0.
   golden <- readRDS(test_path("fixtures", "engine-output-golden-crn.rds"))
 
   expect_identical(.golden_run(1950, FALSE), golden$cohort_1950)
