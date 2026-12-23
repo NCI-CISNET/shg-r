@@ -304,6 +304,34 @@ class Smoking_Simulator {
       // legacy RngStream), which keep one draw per year so earlier results reproduce.
       bool gbInverseCdf = false;
       double gdMortU = 0, gdMortS = 1;  // this person's mortality uniform and survival so far
+      // Inverse CDF, never-smoker mortality: survival from the first mortality age, by table row
+      // (race, sex, birth year). S[i] is survival through age gwMinMortalityAge + i, built with
+      // the same products as the per-year loop, so lookups give identical results.
+      struct NeverMortRow {
+         std::vector<double> S;
+         long firstMissing;  // index of the first age with no probability (-1), or S.size()
+      };
+      std::unordered_map<long, NeverMortRow> gNeverMortRows;
+      const NeverMortRow& GetNeverMortRow(long lMortalityOffset);
+      // Inverse CDF, initiation and cessation: survival from a start age, by table row, birth
+      // year and start age. S[i] is the probability of no event through age start + i, with the
+      // same products, immediate-cessation rule and stopping rules as the per-year loop; the
+      // loop would scan exactly S.size() ages if no event happened.
+      std::unordered_map<unsigned long long, std::vector<double>> gInitRows, gCessRows;
+      // Cessation rows are keyed by start age too, so a population spanning many birth years
+      // could hold many. Past this many stored values, rows are built per person instead.
+      static constexpr size_t kMaxCessRowValues = size_t(1) << 20;  // 8 MB per simulator
+      size_t gCessRowValues = 0;
+      std::vector<double> gCessScratch;
+      bool gbRowsImmediateCessation = false;
+      short gwRowsImmediateCessYear = 0;
+      void CheckEventRowSettings();
+      const std::vector<double>& GetInitRow(long lSearchOffset);
+      const std::vector<double>& GetCessRow(long lSearchOffset, short wStartAge);
+      static unsigned long long EventRowKey(long lSearchOffset, short wYOB, short wStartAge) {
+         return ((unsigned long long)(unsigned long)lSearchOffset << 32) |
+                ((unsigned long long)(unsigned short)wYOB << 16) | (unsigned short)wStartAge;
+      }
    
    private:
       // Data loading statistics (for warnings/info)

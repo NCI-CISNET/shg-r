@@ -229,13 +229,32 @@ MT_SIM <- shg$runSimFromFixedValues(N, 0, 0, 1940)
 The `cpd_format` property controls how cigarettes-per-day data is returned:
 
 ```r
-shg$cpd_format <- "sparse"  # Default - fastest with CPD: "20, 20, 10, 3"
-shg$cpd_format <- "none"    # Fastest - no CPD column returned
+shg$cpd_format <- "sparse"  # Default: one data frame, CPD as a string per smoker: "20, 20, 10, 3"
+shg$cpd_format <- "runs"    # Recommended for speed: list(people, cpd), one row per CPD run
+shg$cpd_format <- "none"    # No CPD
 shg$cpd_format <- "legacy"  # Backwards compatible: "17 (20), 18 (20), 19 (10)"
-shg$cpd_format <- "runs"    # Fast and compact: list(people, cpd), one row per CPD run
 ```
 
-**Note:** The `sparse` format stores only CPD values. The age can be computed as `init_age + index` since values are sequential from initiation age.
+The `sparse` strings hold one value per smoking age, starting at the initiation age, so the age of the i-th value is `smoking_initiation_age + i - 1`. Never smokers get `""`.
+
+**For performance, use `"runs"`.** With many threads, building one R string per smoker takes longer than the simulation itself. `"runs"` skips the strings, and `shg_join_cpd_runs()` turns the result into one data frame when you want one, for example to write a CSV:
+
+```r
+shg$cpd_format <- "runs"
+sim <- shg$runSimFromFixedValues(1e6, 0, 0, 1950)
+histories <- shg_join_cpd_runs(sim)  # one row per CPD run, with the person's columns
+write.csv(histories, "histories.csv", row.names = FALSE)
+```
+
+Timings for 1M people (mean of birth cohorts 1940, 1960, 1980 and 2000; NHIS-2018 inputs, default `RngStream`, 12-core Apple M3 Pro):
+
+| `cpd_format` | 10 threads | 1 thread | Result size |
+|---|---|---|---|
+| `"none"` | 0.044 s | 0.30 s | 11 MB |
+| `"runs"` | 0.049 s | 0.34 s | 24 MB |
+| `"runs"` + `shg_join_cpd_runs()` | 0.114 s | 0.40 s | 46 MB |
+| `"sparse"` (default) | 0.144 s | 0.43 s | 38 MB |
+| `"legacy"` | 0.262 s | 0.54 s | 81 MB |
 
 ### CPD runs
 
@@ -254,6 +273,15 @@ sim <- shg$runSimFromFixedValues(1000, 0, 0, 1950)
 head(sim$cpd)
 #>   person start_age end_age cpd_category
 long <- shg_expand_cpd_runs(sim)  # person, age, cpd_category, cigarettes_per_day
+```
+
+`shg_join_cpd_runs()` joins the two tables into one data frame, for analysis or `write.csv()`. Everyone keeps their row; never smokers get `NA` in the CPD columns unless `keep_never_smokers = FALSE`:
+
+```r
+runs <- shg_join_cpd_runs(sim)            # one row per run, with the person's columns
+years <- shg_join_cpd_runs(sim, "years")  # one row per person and smoking age
+old <- shg_join_cpd_runs(sim, "sparse")   # same as cpd_format = "sparse"
+write.csv(runs, "histories.csv", row.names = FALSE)
 ```
 
 ## File Output Mode

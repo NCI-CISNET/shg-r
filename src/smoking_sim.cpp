@@ -955,8 +955,109 @@ const PowB3Table kPowB3;
 inline double PowB3(int y) { return (y >= 0 && y < 256) ? kPowB3.v[y] : pow((double)y, B3); }
 }
 
+const Smoking_Simulator::NeverMortRow& Smoking_Simulator::GetNeverMortRow(long lMortalityOffset) {
+   auto it = gNeverMortRows.find(lMortalityOffset);
+   if (it != gNeverMortRows.end()) return it->second;
+   NeverMortRow row;
+   const long n = long(gwMaxMortalityAge) - long(gwMinMortalityAge) + 1;
+   row.S.resize(n > 0 ? n : 0);
+   row.firstMissing = (long)row.S.size();
+   double s = 1.0;
+   for (long i = 0; i < (long)row.S.size(); i++) {
+      const double p = gdMortalityProbs[i * glMortTabAgeOffset + lMortalityOffset + COL_Never];
+      if (p < 0 && row.firstMissing == (long)row.S.size()) row.firstMissing = i;
+      if (row.firstMissing == (long)row.S.size() && p > 0) s *= (1.0 - p);
+      row.S[i] = s;
+   }
+   return gNeverMortRows.emplace(lMortalityOffset, std::move(row)).first->second;
+}
+
+// The rows depend on the immediate-cessation setting, so drop them if it changes.
+void Smoking_Simulator::CheckEventRowSettings() {
+   if (gbRowsImmediateCessation != gbImmediateCessation || gwRowsImmediateCessYear != gwImmediateCessYear) {
+      gInitRows.clear();
+      gCessRows.clear();
+      gCessRowValues = 0;
+      gbRowsImmediateCessation = gbImmediateCessation;
+      gwRowsImmediateCessYear = gwImmediateCessYear;
+   }
+}
+
+const std::vector<double>& Smoking_Simulator::GetInitRow(long lSearchOffset) {
+   const unsigned long long key = EventRowKey(lSearchOffset, gwPersonsYOB, gwMinInitiationAge);
+   auto it = gInitRows.find(key);
+   if (it != gInitRows.end()) return it->second;
+   std::vector<double> S;
+   bool bCanInitiate = true;
+   double s = 1.0;
+   for (short wAge = gwMinInitiationAge; wAge <= gwMaxInitiationAge; wAge++) {
+      const double p = gdInitiationProbs[(wAge - gwMinInitiationAge) + lSearchOffset];
+      if (gbImmediateCessation && ((gwPersonsYOB + wAge) >= (gwImmediateCessYear - 1))) bCanInitiate = false;
+      if (bCanInitiate && p > 0) s *= (1.0 - p);
+      S.push_back(s);
+      if (p < 0 || (((wAge + 1) + gwPersonsYOB) > wSIM_CUTOFF_YEAR)) break;
+   }
+   return gInitRows.emplace(key, std::move(S)).first->second;
+}
+
+const std::vector<double>& Smoking_Simulator::GetCessRow(long lSearchOffset, short wStartAge) {
+   const unsigned long long key = EventRowKey(lSearchOffset, gwPersonsYOB, wStartAge);
+   auto it = gCessRows.find(key);
+   if (it != gCessRows.end()) return it->second;
+   const bool bStore = gCessRowValues < kMaxCessRowValues;
+   std::vector<double>& S = gCessScratch;
+   S.clear();
+   bool bForceCessation = false;
+   double s = 1.0;
+   for (short wAge = wStartAge; wAge <= gwMaxCessationAge; wAge++) {
+      if (gbImmediateCessation && ((gwPersonsYOB + wAge) >= (gwImmediateCessYear - 1))) bForceCessation = true;
+      const double p = gdCessationProbs[(wAge - gwMinCessationAge) + lSearchOffset];
+      if (bForceCessation) s = 0.0;
+      else if (p > 0) s *= (1.0 - p);
+      S.push_back(s);
+      if (p < 0 || (((wAge + 1) + gwPersonsYOB) > wSIM_CUTOFF_YEAR)) break;
+   }
+   if (!bStore) return S;
+   gCessRowValues += S.size();
+   return gCessRows.emplace(key, S).first->second;
+}
+
+// Index of the first age whose survival is below u (the event age), or S.size() if none.
+static inline long FirstBelow(const std::vector<double>& S, double u) {
+   return std::partition_point(S.begin(), S.end(), [u](double v) { return u <= v; }) - S.begin();
+}
+
 short Smoking_Simulator::GetAgeOfDeathFromMortality(short wStartAge, short wEndAge,
                                                    SmokingStatus eStatus, bool &bWentPastData) {
+
+   // Inverse CDF, never-smoker phase (always starts at the first mortality age with survival 1):
+   // the person dies at the first age whose survival falls below u, found by binary search in
+   // the row's precomputed survival instead of a walk through every year.
+   if (gbInverseCdf && eStatus == SMKST_Never && wStartAge == gwMinMortalityAge && wEndAge > wStartAge) {
+      const long lOffset = (long(gwPersonsRace) * glMortTabRaceOffset) +
+                           (long(gwPersonsSex) * glMortTabSexOffset) +
+                           (long(gwPersonsYOB - GetMinYearOfBirth()) * glMortTabYOBOffset);
+      const NeverMortRow& row = GetNeverMortRow(lOffset);
+      const long nAges = long(wEndAge) - long(wStartAge);
+      // The per-year loop stops after the first missing age; no one can die there because
+      // survival does not change at it.
+      const long nScan = nAges < row.firstMissing ? nAges : row.firstMissing;
+      const double u = gdMortU;
+      const double* S = row.S.data();
+      const long i = std::partition_point(S, S + nScan, [u](double v) { return u <= v; }) - S;
+      bWentPastData = false;
+      if (i < nScan) {
+         gdMortS = S[i];
+         return (short)(wStartAge + i);
+      }
+      if (row.firstMissing < nAges) {
+         bWentPastData = true;
+         gdMortS = row.firstMissing > 0 ? S[row.firstMissing - 1] : 1.0;
+      } else {
+         gdMortS = S[nAges - 1];
+      }
+      return -999;
+   }
 
    short  wCurrentAge,
           wReturnAge = -999;
@@ -2462,12 +2563,23 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
       // 3 instances in which scanning the initiation loop stops
       // Person initiates smoking, person surpasses max initiation age for their cohort,
       // person surpasses overall max initiation age,
-      const double uInit = gbInverseCdf ? GetNextInitRand() : 0.0;
-      double sInit = 1.0;
-      while (__builtin_expect(!bPersonInitiated && !bPassedCohortMaxAge && (wCurrentAge <= gwMaxInitiationAge), 1)) {
+      // Inverse CDF: one uniform, and the event age by binary search in the row's survival.
+      if (gbInverseCdf) CheckEventRowSettings();
+      if (gbInverseCdf) {
+         const double uInit = GetNextInitRand();
+         const std::vector<double>& S = GetInitRow(wSearchOffset);
+         const long i = FirstBelow(S, uInit);
+         if (i < (long)S.size()) {
+            gwPersonsInitAge = gwMinInitiationAge + (short)i;
+            wCurrentAge = gwPersonsInitAge;
+            bPersonInitiated = true;
+         }
+      }
+      // One draw per year (shared streams).
+      while (__builtin_expect(!gbInverseCdf && !bPersonInitiated && !bPassedCohortMaxAge && (wCurrentAge <= gwMaxInitiationAge), 1)) {
 
          // Get Initiation Probabilities
-         if (!gbInverseCdf) dCurrInitiationRand = GetNextInitRand(); // Get random value from 0 to 1 range.
+         dCurrInitiationRand = GetNextInitRand(); // Get random value from 0 to 1 range.
          long curr_offset = (wCurrentAge - gwMinInitiationAge) + wSearchOffset;
          dCurrInitiationProb = gdInitiationProbs[curr_offset];
          
@@ -2482,14 +2594,7 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
             bCanInitiate = false;
          }
 
-         bool initEvent;
-         if (gbInverseCdf) {
-            if (bCanInitiate && dCurrInitiationProb > 0) sInit *= (1.0 - dCurrInitiationProb);
-            initEvent = uInit > sInit;
-         } else {
-            initEvent = dCurrInitiationRand <= dCurrInitiationProb && bCanInitiate;
-         }
-         if (__builtin_expect(initEvent, 0)) {
+         if (__builtin_expect(dCurrInitiationRand <= dCurrInitiationProb && bCanInitiate, 0)) {
             gwPersonsInitAge = wCurrentAge;
             bPersonInitiated = true;
          }
@@ -2522,9 +2627,17 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
          const long cohort_cess_offset = wYOBCohortGroup * gwCessProbYOBOffset;
          wSearchOffset = race_cess_offset + sex_cess_offset + cohort_cess_offset;
 
-         const double uCess = gbInverseCdf ? GetNextCessRand() : 0.0;
-         double sCess = 1.0;
-         while (__builtin_expect(!bPersonQuit && !bPassedCohortMaxAge && (wCurrentAge <= gwMaxCessationAge), 1)) {
+         if (gbInverseCdf) {
+            const double uCess = GetNextCessRand();
+            const std::vector<double>& S = GetCessRow(wSearchOffset, wCurrentAge);
+            const long i = FirstBelow(S, uCess);
+            if (i < (long)S.size()) {
+               gwPersonsCessAge = wCurrentAge + (short)i;
+               bPersonQuit = true;
+            }
+         }
+         // One draw per year (shared streams).
+         while (__builtin_expect(!gbInverseCdf && !bPersonQuit && !bPassedCohortMaxAge && (wCurrentAge <= gwMaxCessationAge), 1)) {
 
             // If ImmediateCessation is turned on, check if the current year (birth year + current age) is
             // equal to or greater than the last year before cessation begins.
@@ -2532,7 +2645,7 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
                bForceCessation = true;
             }
 
-            if (!gbInverseCdf) dCurrCessationRand = GetNextCessRand();
+            dCurrCessationRand = GetNextCessRand();
             long curr_offset = (wCurrentAge-gwMinCessationAge)+wSearchOffset;
             dCurrCessationProb = gdCessationProbs[curr_offset];
             
@@ -2541,15 +2654,7 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
                __builtin_prefetch(&gdCessationProbs[curr_offset + 2], 0, 3);
             }
 
-            bool cessEvent;
-            if (gbInverseCdf) {
-               if (bForceCessation) sCess = 0.0;
-               else if (dCurrCessationProb > 0) sCess *= (1.0 - dCurrCessationProb);
-               cessEvent = uCess > sCess;
-            } else {
-               cessEvent = dCurrCessationRand <= dCurrCessationProb || bForceCessation;
-            }
-            if (__builtin_expect(cessEvent, 0)) {
+            if (__builtin_expect(dCurrCessationRand <= dCurrCessationProb || bForceCessation, 0)) {
                gwPersonsCessAge  = wCurrentAge;
                bPersonQuit = true;
             }

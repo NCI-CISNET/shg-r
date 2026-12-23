@@ -13,6 +13,8 @@
 ### CPD runs output and faster simulations
 
 - New `cpd_format = "runs"` returns `list(people, cpd)`. `people` is the usual data frame without the `cigarettes_per_day` column. `cpd` has one row per run of consecutive ages in one CPD category (`person`, `start_age`, `end_age`, `cpd_category`, where categories 1 to 6 stand for 3, 10, 20, 30, 40 and 60 cigarettes per day). Smokers average about two runs each, so this is much smaller than one value per year. It is also nearly as fast as `cpd_format = "none"`, because worker threads build the runs and no R string is created per smoker. `shg_expand_cpd_runs()` expands the runs to one row per person and age. `"sparse"` stays the default.
+- New `shg_join_cpd_runs()` puts a `"runs"` result back into one data frame, ready to analyse or write to CSV: `shape = "runs"` (default; one row per run with the person's columns), `"years"` (one row per person and smoking age) or `"sparse"` (one row per person with the CPD string, identical to `cpd_format = "sparse"`). Never smokers get one row with `NA` CPD columns unless `keep_never_smokers = FALSE`.
+- `"sparse"` stays the default. The README and help pages now recommend `cpd_format = "runs"` with `shg_join_cpd_runs()` for large runs. Per 1M people at 10 threads, `"runs"` takes 0.05 s against 0.14 s for `"sparse"`, and 0.11 s including the join.
 - Faster runs with identical output (all golden-output tests unchanged):
   - With per-person streams (`RngStream` by default, and `Xoshiro256`), CPD draws stop at the last age that is output instead of continuing to age 99. Later draws come from the person's own streams and were never used.
   - The per-person `RngStream` generator refills 8 draws at a time instead of 16, wasting fewer draws at the end of each person's streams.
@@ -44,6 +46,24 @@
   | `Xoshiro256` | 10 | 0.13 s | 0.11 s |
 
   With the default `cpd_format = "sparse"`, `RngStream` at 10 threads takes 0.29 s (0.47 s in 7.2.0-rc.1). The per-person `RngStream` buffer is now 4 draws.
+
+### Input tables kept between calls (identical output)
+
+- An `SHGInterface` object now keeps the input tables it loaded and reuses them on later calls (`runSimFromFixedValues()`, `runSimFromDataFrame()`, `get_data_shape()`) while the four input paths and each file's size and modification time stay the same. Changing `input_data_folder` or a file name, or editing a file, loads the tables again.
+- This removes the fixed cost of about 0.05 s from every call after the first, which matters for loops of many runs on one object (calibration, scenario sweeps). 1M people, `cpd_format = "runs"`, repeated calls on one object: `RngStream` 0.14 s → 0.09 s and `Xoshiro256` 0.12 s → 0.07 s at 10 threads; a 1,000-person run takes 0.001 s instead of 0.046 s. A new object, or the first call, costs the same as before.
+
+### Faster inverse-CDF event ages (identical output)
+
+- With per-person streams, the initiation age, the cessation age and the never-smoker part of mortality are now found by binary search in precomputed survival rows instead of a year-by-year walk. Each row (by race, sex, birth year and start age) is built once per thread with the same products as the walk, so results are bit-identical. The per-year walk is still used for current- and former-smoker mortality and CPD, whose survival depends on the person's own history. Shared streams (`legacy_rng_streams = TRUE`, `MersenneTwister`) are unchanged.
+- The per-person `RngStream` substream jump now reduces each matrix row once instead of once per product (exact integer arithmetic, same numbers).
+- Timings for 1M people, `cpd_format = "runs"`, same setup as above:
+
+  | Strategy | Threads | 7.2.0 inverse CDF | Now, new object | Now, repeated calls on one object |
+  |---|---|---|---|---|
+  | `RngStream` (default) | 1 | 0.68 s | 0.40 s | 0.35 s |
+  | `RngStream` (default) | 10 | 0.14 s | 0.10 s | 0.05 s |
+  | `Xoshiro256` | 1 | 0.50 s | 0.33 s | 0.28 s |
+  | `Xoshiro256` | 10 | 0.12 s | 0.09 s | 0.04 s |
 
 ## 7.1.0 (unreleased)
 
