@@ -972,6 +972,38 @@ const Smoking_Simulator::NeverMortRow& Smoking_Simulator::GetNeverMortRow(long l
    return gNeverMortRows.emplace(lMortalityOffset, std::move(row)).first->second;
 }
 
+// Mortality columns for this smoker, from their CPD by age (set by CalcCigarettesPerDaySwitch):
+// the column of their CPD category at each smoking age, and for the former-smoker blend the
+// column of the last year they smoked (the age before the quit age, or the initiation age if
+// they quit the year they start). Smoking ages past the CPD output (99) keep the last column.
+void Smoking_Simulator::SetSmokerMortalityColumns() {
+   static const double kCategoryCpd[6] = {3.0, 10.0, 20.0, 30.0, 40.0, 60.0};
+   const int nCategories = 6;
+   const short endAge = (gwPersonsCessAge == -999) ? 99 : gwPersonsCessAge;
+   long nAges = long(endAge) - long(gwPersonsInitAge) + 1;
+   if (nAges > 100) nAges = 100;
+   if (nAges < 1) nAges = 1;
+   giNumMortColAges = (int)nAges;
+   int maxCol = COL_Current_Q1;
+   for (long m = 0; m < nAges; m++) {
+      int cat = 0;
+      for (int c = 1; c < nCategories; c++)
+         if (fabs(gdPersonsCPDbyAge[m] - kCategoryCpd[c]) < fabs(gdPersonsCPDbyAge[m] - kCategoryCpd[cat])) cat = c;
+      giMortColByAge[m] = COL_Current_Q1 + cat;
+      if (giMortColByAge[m] > maxCol) maxCol = giMortColByAge[m];
+   }
+   giFormerMortCol = (gwPersonsCessAge == -999) ? giMortColByAge[nAges - 1]
+                                                : CurrentSmokerMortCol(gwPersonsCessAge - 1);
+   if (maxCol >= glMortTabAgeOffset) {
+      char sErrorMessage[300];
+      snprintf(sErrorMessage, sizeof(sErrorMessage),
+         "The mortality file has %ld current-smoker columns, but CPD category %d needs column CS_CAT%d. "
+         "Use a mortality file with one CS column per CPD category, or legacy_mortality_lookup = TRUE.",
+         glMortTabAgeOffset - 1, maxCol, maxCol);
+      throw SimException("Error", sErrorMessage);
+   }
+}
+
 // The rows depend on the immediate-cessation setting, so drop them if it changes.
 void Smoking_Simulator::CheckEventRowSettings() {
    if (gbRowsImmediateCessation != gbImmediateCessation || gwRowsImmediateCessYear != gwImmediateCessYear) {
@@ -1093,8 +1125,8 @@ short Smoking_Simulator::GetAgeOfDeathFromMortality(short wStartAge, short wEndA
                dCurrMortTabProb = gdMortalityProbs[lMortalityLocation + COL_Never]; break;
 
             case SMKST_Current:
-               // Person is a current smoker, get their other COD prob based on their smoking status
-               dCurrMortTabProb = gdMortalityProbs[lMortalityLocation + ((int)gwPersonsSmkIntensity + 1)]; break;
+               // Person is a current smoker: the column for their CPD category this year
+               dCurrMortTabProb = SmokerMortalityProb(lMortalityLocation, CurrentSmokerMortCol(wCurrentAge)); break;
 
             case SMKST_Former:
                // Use Excess Risk for Former Smokers formula (Davis Burns et al.)
@@ -1111,7 +1143,7 @@ short Smoking_Simulator::GetAgeOfDeathFromMortality(short wStartAge, short wEndA
                   // Multiply Excessive risk by difference between Current (for their smoking intenity) and Never probability
                   // then add that result to the Never Probability to get the Probability the Person will die that year
                   double prob_never = gdMortalityProbs[lMortalityLocation + COL_Never];
-                  double prob_current = gdMortalityProbs[lMortalityLocation + ((int)gwPersonsSmkIntensity + 1)];
+                  double prob_current = SmokerMortalityProb(lMortalityLocation, giFormerMortCol);
                   dCurrMortTabProb = prob_never + ((prob_current - prob_never) * dExcessRisk);
                }
                break;
@@ -2218,8 +2250,8 @@ std::lock_guard<std::mutex> lock(dataMutex);
 
       if (bIsCsv) {
          // CSV layout: single header row "RACE,SEX,YOB,AGE,NS,CS_CAT1,...".
-         // Min/max year and min/max age are inferred from body rows; number of
-         // smoking-status columns is fixed (COL_NumColumns).
+         // Min/max year and min/max age are inferred from body rows; the number of
+         // smoking-status columns is counted from the first data row below.
          if (fgets(sInputLine, sizeof(sInputLine), pMortalityFile) == NULL) {
             snprintf(sErrorMessage, sizeof(sErrorMessage), "Error reading CSV header of file %s", sMortalityFileName);
             throw SimException("Error", sErrorMessage);
@@ -2330,8 +2362,30 @@ std::lock_guard<std::mutex> lock(dataMutex);
          throw SimException("Error", sErrorMessage);
       }
 
+      // Number of smoking-status columns (NS + one per CPD category): the fields of the first
+      // data row after RACE (if present), SEX, YOB and AGE.
+      long lNumStatusCols = 0;
+      {
+         const long dataPos = ftell(pMortalityFile);
+         while (fgets(sInputLine, sizeof(sInputLine), pMortalityFile) != NULL) {
+            strip_line_terminator(sInputLine);
+            long nFields = 0;
+            for (char* tok = strtok(sInputLine, ","); tok != NULL; tok = strtok(NULL, ",")) nFields++;
+            if (nFields == 0) continue;
+            lNumStatusCols = nFields - ((!bIsCsv || csvHasRaceCol) ? 4 : 3);
+            break;
+         }
+         fseek(pMortalityFile, dataPos, SEEK_SET);
+      }
+      if (lNumStatusCols < 2) {
+         snprintf(sErrorMessage, sizeof(sErrorMessage),
+            "Mortality file %s needs a never-smoker column and at least one current-smoker column (NS, CS_CAT1, ...).",
+            sMortalityFileName);
+         throw SimException("Error", sErrorMessage);
+      }
+
       // Load private members from mortality data
-      glMortTabAgeOffset  = long(COL_NumColumns);
+      glMortTabAgeOffset  = lNumStatusCols;
       glMortTabYOBOffset  = long(((gwMaxMortalityAge - gwMinMortalityAge) + 1) * glMortTabAgeOffset);
       glMortTabSexOffset  = long(((gwMaxMortalityYear - gwMinMortalityYear) + 1) * glMortTabYOBOffset);
       glMortTabRaceOffset = long(gwNumSexValues) * glMortTabSexOffset;
@@ -2381,12 +2435,17 @@ std::lock_guard<std::mutex> lock(dataMutex);
 
          // Probabilities are read in by smoking status type
          // Value assignment within the array is based on the offset formula
-         for (i = 0; i < COL_NumColumns; i++) {
+         for (i = 0; i < lNumStatusCols; i++) {
             pTokenPtr = strtok(NULL, ",");
+            if (pTokenPtr == NULL) {
+               snprintf(sErrorMessage, sizeof(sErrorMessage), "Mortality file %s line %ld has %d smoking-status columns; the first data row has %ld.\n",
+                  sMortalityFileName, lNumLinesRead, i, lNumStatusCols);
+               throw SimException("Error", sErrorMessage);
+            }
             dCurrProbability  = atof(pTokenPtr);
             if ((dCurrProbability < 0) || (dCurrProbability > 1)) {
-               snprintf(sErrorMessage, sizeof(sErrorMessage), "Invalid Probability: %f read for Birth Cohort: %d - %d\nRead from file %s at line number %ld.\n", \
-                  dCurrProbability, gwYOBCohortStartYrs[i], gwYOBCohortEndYrs[i], sMortalityFileName, lNumLinesRead);
+               snprintf(sErrorMessage, sizeof(sErrorMessage), "Invalid Probability: %f in smoking-status column %d for birth year %d, age %d\nRead from file %s at line number %ld.\n", \
+                  dCurrProbability, i + 1, wYearValue, wAgeValue, sMortalityFileName, lNumLinesRead);
                throw SimException("Error", sErrorMessage);
             }
             lCurrArrayLocation = (long(wRaceValue) * glMortTabRaceOffset) +
@@ -2671,6 +2730,7 @@ void Smoking_Simulator::RunSimulationSingle(short wRace, short wSex, short wYear
       // Calculate the number of cigarettes smoked per day by people who initiate smoking
       if (bPersonInitiated) {
          CalcCigarettesPerDaySwitch();
+         if (!gbLegacyMortalityLookup) SetSmokerMortalityColumns();
       }
 
       // Calculate if person dies from a Cause of Death other than lung cancer

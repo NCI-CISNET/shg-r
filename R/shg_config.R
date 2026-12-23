@@ -115,7 +115,7 @@
 #' @noRd
 .shg_repro_engine_for_digest <- function(repro) {
   keys <- c(
-    "config_version", "rng_strategy", "legacy_rng_streams", "number_of_segments", "seeds",
+    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "number_of_segments", "seeds",
     "repeat", "race", "sex", "cohort_year", "immediate_cessation_year",
     "smok_params_source", "mort_params_source", "mort_params_type"
   )
@@ -444,9 +444,10 @@ shg_apply_config <- function(shg, config = list()) {
     stop("'config' must be a list.", call. = FALSE)
   cfg <- if (length(config) == 0L) list() else .shg_normalize_config_list(config)
   # Unversioned lists are treated as the current format; only an explicit
-  # config_version 1.0 (pre-CRN) defaults legacy_rng_streams to TRUE.
+  # config_version 1.0 (pre-CRN) defaults legacy_rng_streams to TRUE; 1.0 and 1.1
+  # default legacy_mortality_lookup to TRUE.
   if (length(cfg) > 0L && is.null(cfg$config_version))
-    cfg[["config_version"]] <- "1.1"
+    cfg[["config_version"]] <- "1.2"
   repro_meta <- cfg$package_repro
   cfg$package_repro <- NULL
   .shg_reject_removed_config_keys(cfg)
@@ -684,7 +685,7 @@ shg_write_config_yaml <- function(config, path) {
 
 .shg_reorder_config_fields <- function(cfg) {
   preferred <- c(
-    "config_version", "rng_strategy", "legacy_rng_streams", "individuals",
+    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "individuals",
     "race", "sex", "cohort_year", "immediate_cessation_year",
     "number_of_segments", "num_threads", "seeds",
     "params",

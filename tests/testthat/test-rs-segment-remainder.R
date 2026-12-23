@@ -2,7 +2,8 @@
 # CLI segment split (first `remainder` segments get one extra individual). The R wrapper
 # previously put the entire remainder on the last segment only.
 # The segment split only affects draws with the pre-7.1 shared streams, so the
-# fingerprint tests use legacy_rng_streams = TRUE.
+# fingerprint tests use legacy_rng_streams = TRUE (and the pre-6.9.0 mortality lookup they
+# were recorded with).
 
 library(SmokingHistoryGenerator)
 library(testthat)
@@ -26,6 +27,7 @@ test_that("RngStream: non-divisible repeat with 8 segments (206 %% 8 != 0) match
   shg$rng_strategy <- "RngStream"
   shg$rngstream_seed <- rep(12345, 6)
   shg$legacy_rng_streams <- TRUE
+  shg$legacy_mortality_lookup <- TRUE
   shg$num_threads <- 1L
   shg$number_of_segments <- 8L
   d <- shg$runSimFromFixedValues(206L, 0L, 0L, 1950L)
@@ -44,6 +46,7 @@ test_that("RngStream: non-divisible repeat with 7 segments (503 %% 7 != 0) match
   shg$rng_strategy <- "RngStream"
   shg$rngstream_seed <- rep(12345, 6)
   shg$legacy_rng_streams <- TRUE
+  shg$legacy_mortality_lookup <- TRUE
   shg$num_threads <- 1L
   shg$number_of_segments <- 7L
   d <- shg$runSimFromFixedValues(503L, 0L, 0L, 1950L)

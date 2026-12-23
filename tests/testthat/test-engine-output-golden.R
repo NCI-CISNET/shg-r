@@ -3,6 +3,8 @@
   shg$input_data_folder <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
   shg$rng_strategy <- "RngStream"
   shg$legacy_rng_streams <- legacy
+  # Goldens predate the smoker mortality fix (engine 6.9.0); the legacy lookup must keep them.
+  shg$legacy_mortality_lookup <- TRUE
   shg$num_threads <- 1
   shg$number_of_segments <- 1
   shg$runSimFromFixedValues(1000, 0, 0, yob)

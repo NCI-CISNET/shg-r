@@ -118,6 +118,8 @@ public:
     // RngStream only: true = pre-7.1 shared per-segment streams with oversampling;
     // false = per-person substreams (common random numbers).
     bool legacy_rng_streams = false;
+    // true = pre-6.9.0 smoker mortality lookup (CS_CAT1 at age + 1 for every smoker).
+    bool legacy_mortality_lookup = false;
     string cpd_format = "sparse"; // "none", "sparse" (default), "legacy" (age (value) pairs), "runs" (category runs)
     string output_file = "";      // Empty = return DataFrame; set path = write to disk like CLI
     
@@ -155,6 +157,9 @@ public:
 
     bool get_legacy_rng_streams() {return legacy_rng_streams;};
     void set_legacy_rng_streams(bool v);
+
+    bool get_legacy_mortality_lookup() {return legacy_mortality_lookup;};
+    void set_legacy_mortality_lookup(bool v) {legacy_mortality_lookup = v;};
 
     string get_cpd_format() {return cpd_format;};
     void set_cpd_format(string format);

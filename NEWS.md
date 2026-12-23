@@ -2,6 +2,25 @@
 
 ## 7.2.0 (unreleased)
 
+### Smoker mortality now depends on how much each person smokes (results change)
+
+- **The bug.** Mortality for current and former smokers ignored smoking intensity. The mortality file has a never-smoker column (`NS`) and one current-smoker column per CPD category (`CS_CAT1` = 3 cigarettes per day, ..., `CS_CAT6` = 60). The code that picked a smoker's column was lost when CPD became year-by-year categories, so every smoker's risk came from `CS_CAT1`, read one year of age too late (age + 1), and `CS_CAT6` was never loaded. Present since the 6.3.3.1 engine source.
+- **The fix.** Each year, a current smoker's risk comes from the column of their CPD category that year, at their age. A former smoker's Burns excess-risk blend uses the column of their category in the last year they smoked, so their risk continues from where it was when they quit (in the quit year the blend equals that column). Never smokers are unchanged.
+- **Example** (man born 1960, NHIS-2018 all-cause table): he smokes 20/day from 18, 10/day from 40, and quits at 45.
+
+  | Ages | Status | Before (all engines to 6.8.0) | Now |
+  |---|---|---|---|
+  | 18-39 | smoking 20/day | `CS_CAT1` at age + 1 | `CS_CAT3` at his age |
+  | 40-44 | smoking 10/day | `CS_CAT1` at age + 1 | `CS_CAT2` at his age |
+  | 45+ | former smoker | `NS` blended with `CS_CAT1` at age + 1 | `NS` blended with `CS_CAT2` at his age |
+
+  His yearly risk at 44 / 45 / 60 goes from 0.0040 / 0.0042 / 0.0088 to 0.0047 / 0.0054 / 0.0100.
+- **Effect** (bundled inputs, men born 1950, by average CPD): mean age at death +0.35 years for 3/day smokers, -0.7 for 10/day, -2.2 for 20/day, -3.2 for 30/day, -3.8 for 40/day and -4.4 for 60/day; never smokers unchanged.
+- `legacy_mortality_lookup = TRUE` restores the old lookup and reproduces earlier results exactly. Configs with `config_version` 1.0 or 1.1 load with `TRUE`; `getConfig()` now writes `config_version` 1.2 with the new field.
+- The number of smoking-status columns is read from the mortality file instead of being fixed at six. With the new lookup the file needs one `CS_CAT` column per CPD category; otherwise the run stops with an error before simulating.
+- `demo("smoker-mortality-columns")` shows the column each smoker gets and checks the rules by experiment. New tests fail if any column is ignored, read at the wrong age, or read for the wrong people.
+- Engine build id is now `6.9.0`.
+
 ### Xoshiro256 random number strategy (opt-in)
 
 - New `rng_strategy = "Xoshiro256"` uses xoshiro256++ with per-person streams, so like the default `RngStream` it gives common random numbers: results do not depend on `number_of_segments` or `num_threads`, and a scenario change leaves unaffected people's draws unchanged.
