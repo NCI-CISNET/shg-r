@@ -290,6 +290,12 @@ class Smoking_Simulator {
    public:
       bool gbSkipOversampling = false;  // Performance optimization: skip oversampling when not needed
       bool gbSkipValidation = false;    // Performance optimization: skip input validation when inputs are pre-validated
+      // Per-person RNG streams only: stop CPD group draws at the last age that is output
+      // (cessation age, or the end of the table for current smokers). Later draws would come
+      // from the person's own stream and never be used, so results are unchanged. Must stay
+      // false for shared streams (MersenneTwister, legacy RngStream), where every draw shifts
+      // the next person's numbers.
+      bool gbPerPersonRng = false;
    
    private:
       // Data loading statistics (for warnings/info)

@@ -221,7 +221,8 @@
 #' @keywords internal
 #' @noRd
 .shg_enrich_repro_config <- function(repro, results) {
-  if (!is.list(repro) || !is.data.frame(results))
+  people <- .shg_people_frame(results)
+  if (!is.list(repro) || is.null(people))
     return(repro)
   eng <- .shg_repro_engine_for_digest(repro)
   sess <- paste0(R.version$version.string, "\n", R.version$platform)
@@ -232,9 +233,22 @@
     content_md5 = .shg_raw_md5(
       serialize(results, NULL, xdr = TRUE, version = 2L)
     ),
-    summary = .shg_results_summary_for_repro(results)
+    summary = .shg_results_summary_for_repro(people)
   )
   repro
+}
+
+
+# The per-person data frame of a simulation result: the result itself, or its
+# `people` element when cpd_format = "runs" returned list(people, cpd). NULL otherwise.
+#' @keywords internal
+#' @noRd
+.shg_people_frame <- function(results) {
+  if (is.data.frame(results))
+    return(results)
+  if (is.list(results) && is.data.frame(results[["people"]]))
+    return(results[["people"]])
+  NULL
 }
 
 
@@ -734,7 +748,8 @@ shg_config_bundle <- function(shg) {
 #' @param shg An \code{SHGInterface} instance.
 #' @param path Destination file path (usually \code{.yml} or \code{.yaml}).
 #' @param quiet If \code{TRUE}, suppress the explanatory message printed on save.
-#' @param results Optional simulation \code{data.frame}; when supplied, the YAML
+#' @param results Optional simulation result (a \code{data.frame}, or the
+#'   \code{list(people, cpd)} returned with \code{cpd_format = "runs"}); when supplied, the YAML
 #'   includes a \code{results} block (\code{content_md5}, \code{summary}) and a single
 #'   \code{repro_digest} (MD5 of engine settings plus R session string) for verification
 #'   (see run bundles from \code{\link{shg_run}} with \code{attach_run_info = TRUE}).
@@ -771,7 +786,7 @@ shg_save_config <- function(shg, path, quiet = FALSE, results = NULL) {
     )
   }
   cfg <- shg$getReproConfig(FALSE)
-  if (is.data.frame(results))
+  if (!is.null(.shg_people_frame(results)))
     cfg <- .shg_enrich_repro_config(cfg, results)
   portable <- .shg_portable_config_list(cfg)
   shg_write_config_yaml(portable, path)

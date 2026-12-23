@@ -10,6 +10,24 @@
 - Each person's four streams start from consecutive SplitMix64 outputs keyed by the seed, so every stream starts from a different state. Unlike `RngStream` substreams, the streams are not proven non-overlapping; with a period of 2^256 and a few hundred draws per stream, the chance of any overlap is below 1e-50 even for 10 billion people. `RngStream` remains the default for models that need the formal guarantee.
 - Results differ from both `RngStream` modes for the same seed. Engine build id is now `6.7.0`.
 
+### CPD runs output and faster simulations
+
+- New `cpd_format = "runs"` returns `list(people, cpd)`. `people` is the usual data frame without the `cigarettes_per_day` column. `cpd` has one row per run of consecutive ages in one CPD category (`person`, `start_age`, `end_age`, `cpd_category`, where categories 1 to 6 stand for 3, 10, 20, 30, 40 and 60 cigarettes per day). Smokers average about two runs each, so this is much smaller than one value per year. It is also nearly as fast as `cpd_format = "none"`, because worker threads build the runs and no R string is created per smoker. `shg_expand_cpd_runs()` expands the runs to one row per person and age. `"sparse"` stays the default.
+- Faster runs with identical output (all golden-output tests unchanged):
+  - With per-person streams (`RngStream` by default, and `Xoshiro256`), CPD draws stop at the last age that is output instead of continuing to age 99. Later draws come from the person's own streams and were never used.
+  - The per-person `RngStream` generator refills 8 draws at a time instead of 16, wasting fewer draws at the end of each person's streams.
+  - `runSimFromFixedValues()` reads the input tables once instead of twice, halving the fixed cost per call (0.09 s → 0.05 s), which matters for many small runs.
+- Timings for 1M people, averaged over birth cohorts 1920, 1960 and 2000 (NHIS-2018 inputs, 12-core Apple M3 Pro, R 4.6.2):
+
+  | Strategy | Threads | 7.2.0-rc.1 (`sparse`) | Now (`sparse`) | Now (`runs`) |
+  |---|---|---|---|---|
+  | `RngStream` (default) | 1 | 2.02 s | 1.47 s | 1.33 s |
+  | `RngStream` (default) | 10 | 0.47 s | 0.36 s | 0.22 s |
+  | `Xoshiro256` | 1 | 1.07 s | 0.87 s | 0.73 s |
+  | `Xoshiro256` | 10 | 0.36 s | 0.30 s | 0.14 s |
+
+  `legacy_rng_streams = TRUE` runs are unchanged apart from the smaller fixed cost.
+
 ## 7.1.0 (unreleased)
 
 ### Common random numbers (RngStream default changes results)

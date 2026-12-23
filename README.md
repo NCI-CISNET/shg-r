@@ -245,9 +245,29 @@ The `cpd_format` property controls how cigarettes-per-day data is returned:
 shg$cpd_format <- "sparse"  # Default - fastest with CPD: "20, 20, 10, 3"
 shg$cpd_format <- "none"    # Fastest - no CPD column returned
 shg$cpd_format <- "legacy"  # Backwards compatible: "17 (20), 18 (20), 19 (10)"
+shg$cpd_format <- "runs"    # Fast and compact: list(people, cpd), one row per CPD run
 ```
 
 **Note:** The `sparse` format stores only CPD values. The age can be computed as `init_age + index` since values are sequential from initiation age.
+
+### CPD runs
+
+Each smoker's CPD stays in one category for long stretches (about two runs per smoker on average), so `"runs"` stores one row per run instead of one value per year. Building one R string per smoker is the slowest part of returning CPD, and `"runs"` avoids it: with many threads it is nearly as fast as `"none"`, and it takes far less memory than the strings.
+
+With `cpd_format = "runs"`, the simulation methods return `list(people, cpd)`:
+
+- `people`: the usual data frame, without the `cigarettes_per_day` column.
+- `cpd`: one row per run, with columns `person` (row number in `people`), `start_age`, `end_age` (inclusive) and `cpd_category`.
+
+CPD categories 1 to 6 stand for 3, 10, 20, 30, 40 and 60 cigarettes per day, the values the string formats report. `shg_expand_cpd_runs()` turns the runs into one row per person and age:
+
+```r
+shg$cpd_format <- "runs"
+sim <- shg$runSimFromFixedValues(1000, 0, 0, 1950)
+head(sim$cpd)
+#>   person start_age end_age cpd_category
+long <- shg_expand_cpd_runs(sim)  # person, age, cpd_category, cigarettes_per_day
+```
 
 ## File Output Mode
 

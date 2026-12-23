@@ -50,6 +50,15 @@ std::string find_default_data_path() {
     return default_data_path;
 }
 
+// cpd_format = "runs": one segment's CPD runs (a run is consecutive ages in one CPD category).
+// Filled by a worker thread; the main thread concatenates segments in order.
+struct CpdRunsBuffer {
+    std::vector<int> person;      // 1-based row in the people data frame
+    std::vector<int> start_age;
+    std::vector<int> end_age;     // inclusive
+    std::vector<int> category;    // 1..6 = 3, 10, 20, 30, 40, 60 cigarettes per day
+};
+
 class SHGInterface {
 public:
     SHGInterface();
@@ -105,7 +114,7 @@ public:
     // RngStream only: true = pre-7.1 shared per-segment streams with oversampling;
     // false = per-person substreams (common random numbers).
     bool legacy_rng_streams = false;
-    string cpd_format = "sparse"; // "none" (fastest), "sparse" (default), "legacy" (backwards compat)
+    string cpd_format = "sparse"; // "none", "sparse" (default), "legacy" (age (value) pairs), "runs" (category runs)
     string output_file = "";      // Empty = return DataFrame; set path = write to disk like CLI
     
     // Seed storage for RNG strategies (store MT seeds as double for exact R round-trip on all platforms).
@@ -217,6 +226,7 @@ public:
                        vector<short>& cessationAge,
                        vector<short>& ageAtDeath,
                        vector<string>& cpdString,
+                       CpdRunsBuffer* cpdRuns,
                        int offset,
                        SmokingSimulatorSharedData* pSharedData);
 
@@ -247,7 +257,11 @@ public:
     Rcpp::List buildConfig(bool debug, bool use_effective_runtime, bool require_effective_runtime);
 
 private:
-    Rcpp::RObject finalizeSimOutput(Rcpp::DataFrame df,
+    // Tables loaded by runSimFromFixedValues (to validate the request) and handed to the
+    // runSimFromDataFrame call it makes, so the input files are parsed once per run.
+    SmokingSimulatorSharedData* preloaded_shared_data_ = nullptr;
+
+    Rcpp::RObject finalizeSimOutput(Rcpp::RObject results,
                                     bool attach_run_info,
                                     const Rcpp::List& original_config);
 };

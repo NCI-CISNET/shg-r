@@ -25,7 +25,11 @@ NULL
 #'   individual (same order) and columns \code{smoking_initiation_age} (\code{-999} =
 #'   never smoker), \code{smoking_cessation_age}, \code{age_at_death}, and
 #'   \code{cigarettes_per_day}. Constant \code{race}, \code{sex}, or \code{birth_cohort}
-#'   are omitted when uniform. If \code{attach_run_info = TRUE}, the same four-component
+#'   are omitted when uniform. With \code{cpd_format = "none"} there is no CPD column; with
+#'   \code{cpd_format = "runs"} the result is instead \code{list(people, cpd)}: \code{people}
+#'   is that data frame without the CPD column, and \code{cpd} has one row per run of ages in
+#'   one CPD category (\code{person}, \code{start_age}, \code{end_age}, \code{cpd_category};
+#'   see \code{\link{shg_expand_cpd_runs}}). If \code{attach_run_info = TRUE}, the same four-component
 #'   bundle as \code{\link{shg_run}} (\code{results}, \code{original_config},
 #'   \code{repro_config}, \code{run_info}); see that help page for definitions.
 #' @examples
@@ -40,7 +44,9 @@ NULL
 #' @return If \code{attach_run_info = FALSE}, a \code{data.frame} of \code{repeat}
 #'   simulated individuals with columns \code{smoking_initiation_age} (\code{-999} =
 #'   never smoker), \code{smoking_cessation_age}, \code{age_at_death}, and
-#'   \code{cigarettes_per_day}. If \code{attach_run_info = TRUE}, the same four-component
+#'   \code{cigarettes_per_day}. With \code{cpd_format = "runs"} the result is
+#'   \code{list(people, cpd)}, as described for \code{\link{runSimFromDataFrame}}. If
+#'   \code{attach_run_info = TRUE}, the same four-component
 #'   bundle as \code{\link{shg_run}}; see that help page for definitions.
 #' @examples
 #' shg <- new(SHGInterface)

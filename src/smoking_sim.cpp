@@ -562,7 +562,14 @@ void Smoking_Simulator::CalcCigarettesPerDaySwitch() {
 
    gCpdGroupOverLife.assign(nRows, -999);
    long group = -999;
-   for (long calAge = gwPersonsInitAge; calAge <= gwCpdMaxAge; calAge++) {
+   // Rows after the last output age are never read below (the read loop stops at endAge, and
+   // clamps to the last row only when endAge is past the table).
+   long lastCalAge = gwCpdMaxAge;
+   if (gbPerPersonRng && gbSkipOversampling) {
+      const long endNeeded = (gwPersonsCessAge == -999) ? 99 : gwPersonsCessAge;
+      if (endNeeded < lastCalAge) lastCalAge = endNeeded;
+   }
+   for (long calAge = gwPersonsInitAge; calAge <= lastCalAge; calAge++) {
       const long rowOff = calAge - gwCpdMinAge;
       const double* cum = (calAge == gwPersonsInitAge)
          ? &tables.initCum[rowOff * nColumns]
