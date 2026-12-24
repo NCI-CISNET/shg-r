@@ -63,6 +63,10 @@ class SHGInterface {
 public:
     SHGInterface();
     SHGInterface(Rcpp::List config);
+    ~SHGInterface();
+    // Owns references to cached input tables; copying would release them twice.
+    SHGInterface(const SHGInterface&) = delete;
+    SHGInterface& operator=(const SHGInterface&) = delete;
     // Function to run simulations in parallel and combine results
     bool isValidDataFrame(Rcpp::DataFrame& dfPopulation);
     Rcpp::RObject runSimFromFixedValues(int repeat, short wRace, short wSex, short wYearBirth);
@@ -114,6 +118,8 @@ public:
     // RngStream only: true = pre-7.1 shared per-segment streams with oversampling;
     // false = per-person substreams (common random numbers).
     bool legacy_rng_streams = false;
+    // true = pre-6.9.0 smoker mortality lookup (CS_CAT1 at age + 1 for every smoker).
+    bool legacy_mortality_lookup = false;
     string cpd_format = "sparse"; // "none", "sparse" (default), "legacy" (age (value) pairs), "runs" (category runs)
     string output_file = "";      // Empty = return DataFrame; set path = write to disk like CLI
     
@@ -151,6 +157,9 @@ public:
 
     bool get_legacy_rng_streams() {return legacy_rng_streams;};
     void set_legacy_rng_streams(bool v);
+
+    bool get_legacy_mortality_lookup() {return legacy_mortality_lookup;};
+    void set_legacy_mortality_lookup(bool v) {legacy_mortality_lookup = v;};
 
     string get_cpd_format() {return cpd_format;};
     void set_cpd_format(string format);
@@ -260,6 +269,14 @@ private:
     // Tables loaded by runSimFromFixedValues (to validate the request) and handed to the
     // runSimFromDataFrame call it makes, so the input files are parsed once per run.
     SmokingSimulatorSharedData* preloaded_shared_data_ = nullptr;
+
+    // Input tables from the last load, kept between calls. They are reused while the four
+    // input paths and each file's size and modification time stay the same.
+    SmokingSimulatorSharedData* cached_shared_data_ = nullptr;
+    std::string cached_shared_key_;
+    // Returns the tables for the current input files (one reference, owned by the caller):
+    // the cached ones when the files are unchanged, otherwise freshly loaded.
+    SmokingSimulatorSharedData* acquireSharedData();
 
     Rcpp::RObject finalizeSimOutput(Rcpp::RObject results,
                                     bool attach_run_info,

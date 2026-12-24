@@ -152,12 +152,78 @@ inline void append_int(std::string& s, int val) {
 //' @field immediate_cessation_year Set or get Immediate Cessation Year; If 0, no immediate cessation
 //' @field mt_seeds Set or get MersenneTwister seeds. Must be a numeric vector of exactly 4 values (one for each stream: initiation, cessation, life table, individual). If not set, default seeds are used. Only used when rng_strategy is "MersenneTwister".
 //' @field legacy_rng_streams Logical, RngStream only: setting TRUE with any other rng_strategy is an error, and switching rng_strategy away from 'RngStream' resets it to FALSE. The other strategies have a fixed stream layout: Xoshiro256 always uses per-person streams (common random numbers) and MersenneTwister always uses shared streams. FALSE (default): each person draws from their own MRG32k3a substreams (common random numbers), so results do not depend on segment or thread count and a scenario change leaves unaffected people's draws unchanged. TRUE: the pre-7.1 shared per-segment streams with oversampling, which reproduce results from SmokingHistoryGenerator 7.0.0 and earlier (RngStream configs with config_version 1.0 load with TRUE).
+//' @field legacy_mortality_lookup Logical. FALSE (default): each year a current smoker's mortality comes from the mortality-file column of their CPD category that year, and a former smoker's Burns excess-risk blend uses the column of their category in the last year they smoked (so risk continues from the smoking years), both at the person's age. TRUE: the lookup of engine 6.8.0 and earlier, which used CS_CAT1 one year of age too late for every smoker, to reproduce earlier results (configs with config_version 1.0 or 1.1 load with TRUE).
 //' @field rngstream_seed Set or get RngStream seed. Must be a numeric vector of exactly 6 values (a single seed vector that generates 4 substreams, one for each stream: initiation, cessation, life table, individual). If not set, default seed is used. Only used when rng_strategy is "RngStream".
 //' @field xoshiro_seed Set or get the Xoshiro256 seed: a single whole number in [0, 2^53) (default 12345). Only used when rng_strategy is "Xoshiro256". Person k's four streams (initiation, cessation, life table, individual) start from consecutive outputs of a SplitMix64 sequence keyed by this seed, so every stream starts from a different 256-bit state and runs are identical for any segment or thread count. Unlike RngStream substreams, the streams are not proven non-overlapping; with a period of 2^256 and a few hundred draws per stream, the chance of any overlap is negligible (below 1e-50 even for 10 billion people).
 
 SHGInterface::SHGInterface() {
    // For now there is no initialize needed;
    // The Smoking_Simulators are created on the fly
+}
+
+SHGInterface::~SHGInterface() {
+   if (preloaded_shared_data_) preloaded_shared_data_->release();
+   if (cached_shared_data_) cached_shared_data_->release();
+}
+
+// Appends "path|size|mtime;" for one input file. Returns false if the file cannot be
+// examined, in which case the tables are loaded without caching (and the loader reports
+// the problem).
+static bool appendInputFileStamp(const string& path, string& key) {
+   std::error_code ec;
+   const std::uintmax_t size = std::filesystem::file_size(path, ec);
+   if (ec) return false;
+   const auto mtime = std::filesystem::last_write_time(path, ec);
+   if (ec) return false;
+   key += path;
+   key += '|';
+   key += std::to_string(size);
+   key += '|';
+   key += std::to_string((long long)mtime.time_since_epoch().count());
+   key += ';';
+   return true;
+}
+
+// The smoker mortality lookup needs a CS column for every CPD category the engine can draw
+// (at most 6, the categories with CPD values). Checked before simulating, on the R thread:
+// errors thrown inside worker threads cannot be reported.
+static void checkMortalityColumns(SmokingSimulatorSharedData* pSharedData, bool legacyLookup) {
+   if (legacyLookup) return;
+   const long csColumns = pSharedData->glMortTabAgeOffset - 1;
+   const long needed = std::min<long>(pSharedData->gwNumSmokingGrps, 6);
+   if (csColumns >= needed) return;
+   pSharedData->release();
+   Rcpp::stop("The mortality file has " + std::to_string(csColumns) + " current-smoker column(s), but the CPD file has " +
+              std::to_string(needed) + " categories, so it needs CS_CAT1 to CS_CAT" + std::to_string(needed) +
+              ". Use a mortality file with one CS column per CPD category, or legacy_mortality_lookup = TRUE.");
+}
+
+SmokingSimulatorSharedData* SHGInterface::acquireSharedData() {
+   const string initFile = input_data_folder + "/" + initiation_filename;
+   const string cessFile = input_data_folder + "/" + cessation_filename;
+   const string lifeFile = input_data_folder + "/" + mortality_filename_;
+   const string cpdFile = input_data_folder + "/" + cpd_filename;
+
+   string key;
+   const bool cacheable = appendInputFileStamp(initFile, key) && appendInputFileStamp(cessFile, key) &&
+                          appendInputFileStamp(lifeFile, key) && appendInputFileStamp(cpdFile, key);
+   if (cacheable && cached_shared_data_ && key == cached_shared_key_) {
+      cached_shared_data_->addRef();
+      return cached_shared_data_;
+   }
+
+   SmokingSimulatorSharedData* pSharedData = Smoking_Simulator::CreateSharedData(
+      initFile.c_str(), cessFile.c_str(), lifeFile.c_str(), cpdFile.c_str());
+
+   if (cached_shared_data_) cached_shared_data_->release();
+   cached_shared_data_ = nullptr;
+   cached_shared_key_.clear();
+   if (cacheable) {
+      pSharedData->addRef();  // the cache's own reference
+      cached_shared_data_ = pSharedData;
+      cached_shared_key_ = key;
+   }
+   return pSharedData;
 }
 
 SHGInterface::SHGInterface(Rcpp::List config) {
@@ -183,6 +249,7 @@ void SHGInterface::reset_to_factory_defaults() {
    num_threads = -1;
    rng_strategy = "RngStream";
    legacy_rng_streams = false;
+   legacy_mortality_lookup = false;
    cpd_format = "sparse";
    output_file.clear();
    mt_seeds.clear();
@@ -513,13 +580,7 @@ Smoking_Simulator* SHGInterface::loadSimulator()
 //'              It reads the configured parameter files directly and does not require running a simulation first.
 //' @return A list with data shape information including races, sexes, cohorts, age ranges, cohort boundaries, and CPD statistics.
 Rcpp::List SHGInterface::get_data_shape() {
-   string initFile = input_data_folder + "/" + initiation_filename;
-   string cessFile = input_data_folder + "/" + cessation_filename;
-   string lifeFile = input_data_folder + "/" + mortality_filename_;
-   string cpdFile = input_data_folder + "/" + cpd_filename;
-
-   SmokingSimulatorSharedData* pSharedData = Smoking_Simulator::CreateSharedData(
-      initFile.c_str(), cessFile.c_str(), lifeFile.c_str(), cpdFile.c_str());
+   SmokingSimulatorSharedData* pSharedData = acquireSharedData();
 
    Rcpp::IntegerVector cohort_starts(pSharedData->gwNumBirthCohorts);
    Rcpp::IntegerVector cohort_ends(pSharedData->gwNumBirthCohorts);
@@ -728,14 +789,8 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
 
    // Create shared data once for all segments (major performance optimization)
    SmokingSimulatorSharedData* pSharedData = preloaded.release();
-   if (!pSharedData) {
-      string initFile = input_data_folder + "/" + initiation_filename;
-      string cessFile = input_data_folder + "/" + cessation_filename;
-      string lifeFile = input_data_folder + "/" + mortality_filename_;
-      string cpdFile = input_data_folder + "/" + cpd_filename;
-      pSharedData = Smoking_Simulator::CreateSharedData(
-         initFile.c_str(), cessFile.c_str(), lifeFile.c_str(), cpdFile.c_str());
-   }
+   if (!pSharedData) pSharedData = acquireSharedData();
+   checkMortalityColumns(pSharedData, legacy_mortality_lookup);
 
    // Store data shape info for later access via get_data_shape()
    last_num_races = pSharedData->gwNumRaceValues;
@@ -1044,12 +1099,8 @@ Rcpp::RObject SHGInterface::runSimFromFixedValues(int repeat,
          Rcpp::Named("cohort_year") = static_cast<int>(wYearBirth));
    }
 
-   string initFile = input_data_folder + "/" + initiation_filename;
-   string cessFile = input_data_folder + "/" + cessation_filename;
-   string lifeFile = input_data_folder + "/" + mortality_filename_;
-   string cpdFile = input_data_folder + "/" + cpd_filename;
-   SmokingSimulatorSharedData* pSharedData = Smoking_Simulator::CreateSharedData(
-      initFile.c_str(), cessFile.c_str(), lifeFile.c_str(), cpdFile.c_str());
+   SmokingSimulatorSharedData* pSharedData = acquireSharedData();
+   checkMortalityColumns(pSharedData, legacy_mortality_lookup);
 
    const int availableRaces = static_cast<int>(pSharedData->gwNumRaceValues);
    const int availableSexes = static_cast<int>(pSharedData->gwNumSexValues);
@@ -1174,9 +1225,11 @@ bool SHGInterface::isValidDataFrame(Rcpp::DataFrame& dfPopulation) {
 
 RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int segmentNumber) {
    // Throws std::runtime_error (not Rcpp::stop): this runs inside std::async workers.
+   qSimulator->gbLegacyMortalityLookup = legacy_mortality_lookup;
    if (rng_strategy == "MersenneTwister") {
       qSimulator->gbSkipOversampling = false;  // MT: keep oversampling for backwards compatibility
       qSimulator->gbPerPersonRng = false;
+      qSimulator->gbInverseCdf = false;
       if (mt_seeds.size() == 4) {
          qSimulator->setRNGStrategy(new MersenneTwisterRNG(
             mt_seed_to_engine_arg(mt_seeds[0]),
@@ -1193,6 +1246,7 @@ RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int 
       // Always per-person streams; legacy_rng_streams does not apply.
       qSimulator->gbSkipOversampling = true;
       qSimulator->gbPerPersonRng = true;
+      qSimulator->gbInverseCdf = true;
       PerPersonXoshiroRNG* rng = new PerPersonXoshiroRNG(static_cast<uint64_t>(xoshiro_seed));
       qSimulator->setRNGStrategy(rng);
       return rng;
@@ -1210,6 +1264,7 @@ RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int 
       // so oversampling (which only decorrelated shared streams) is unnecessary.
       qSimulator->gbSkipOversampling = true;
       qSimulator->gbPerPersonRng = true;
+      qSimulator->gbInverseCdf = true;
       PerPersonRngStreamRNG* rng = new PerPersonRngStreamRNG(haveSeed ? seed_array : nullptr);
       qSimulator->setRNGStrategy(rng);
       return rng;
@@ -1219,6 +1274,7 @@ RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int 
    // OversamplePRNGs each person; buffer preserves the MRG32k3a sequence).
    qSimulator->gbSkipOversampling = false;
    qSimulator->gbPerPersonRng = false;
+   qSimulator->gbInverseCdf = false;
    RngStreamRNG* baseRng = haveSeed ? new RngStreamRNG(seed_array) : new RngStreamRNG();
    qSimulator->setRNGStrategy(new BufferedRngStreamRNG(baseRng, 10000, true));
    qSimulator->incrementSubstreams(segmentNumber);
@@ -1523,6 +1579,7 @@ Rcpp::List SHGInterface::buildConfig(bool debug, bool use_effective_runtime, boo
   // Basic configuration
   config["rng_strategy"] = rng_strategy;
   config["legacy_rng_streams"] = legacy_rng_streams;
+  config["legacy_mortality_lookup"] = legacy_mortality_lookup;
   const bool use_effective = use_effective_runtime && has_effective_runtime_config_;
   config["number_of_segments"] = use_effective ? last_effective_number_of_segments_ : number_of_segments;
   // Reproducibility export (getReproConfig): omit num_threads — outcomes must not depend on
@@ -1730,11 +1787,17 @@ void SHGInterface::useConfig(Rcpp::List config) {
    // Validate config_version when provided (missing is treated as current format).
    // Version 1.0 predates per-person RNG substreams: without an explicit
    // legacy_rng_streams it must reproduce the old shared-stream results.
+   // Versions before 1.2 predate the smoker mortality fix: without an explicit
+   // legacy_mortality_lookup they reproduce the old lookup.
    bool pre_crn_config = false;
+   bool pre_mortality_fix_config = false;
    if (config.containsElementNamed("config_version")) {
       std::string config_ver = Rcpp::as<std::string>(config["config_version"]);
       if (config_ver == "1.0") {
          pre_crn_config = true;
+         pre_mortality_fix_config = true;
+      } else if (config_ver == "1.1") {
+         pre_mortality_fix_config = true;
       } else if (config_ver != SHG_CONFIG_VERSION) {
          Rcpp::Function warning("warning");
          warning("Config version " + config_ver + " may not be fully supported. Current version is " +
@@ -1774,6 +1837,11 @@ void SHGInterface::useConfig(Rcpp::List config) {
       set_legacy_rng_streams(Rcpp::as<bool>(config["legacy_rng_streams"]));
    } else if (pre_crn_config && rng_strategy == "RngStream") {
       set_legacy_rng_streams(true);
+   }
+   if (config.containsElementNamed("legacy_mortality_lookup")) {
+      set_legacy_mortality_lookup(Rcpp::as<bool>(config["legacy_mortality_lookup"]));
+   } else {
+      set_legacy_mortality_lookup(pre_mortality_fix_config);
    }
 
    // Set seeds if provided (after rng_strategy; seed setters depend on strategy)
@@ -1911,7 +1979,7 @@ void SHGInterface::useConfig(Rcpp::List config) {
   
   // Warn about unknown fields (but allow for future compatibility)
    std::vector<std::string> known_fields = {
-    "config_version", "rng_strategy", "legacy_rng_streams", "number_of_segments", "num_threads", "run_multi_threaded",
+    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "number_of_segments", "num_threads", "run_multi_threaded",
     "seeds", "input_data_folder", "output_file", "initiation_filename", "cessation_filename",
     "mortality_filename", "cpd_filename", "immediate_cessation_year",
     "cohort_year", "repeat", "race", "sex", "timestamp",
@@ -1989,6 +2057,7 @@ RCPP_MODULE(SmokingSimulator) {
        .property("num_threads", &SHGInterface::get_num_threads, &SHGInterface::set_num_threads, "Thread count: -1 = auto (all cores), 1 = single-threaded, N = N threads")
        .property("rng_strategy", &SHGInterface::get_rng_strategy, &SHGInterface::set_rng_strategy, "'RngStream' for MRG32k3a (default), 'Xoshiro256' for xoshiro256++ (opt-in, faster), or 'MersenneTwister' for Mersenne Twister")
        .property("legacy_rng_streams", &SHGInterface::get_legacy_rng_streams, &SHGInterface::set_legacy_rng_streams, "RngStream only (TRUE is an error with other strategies). FALSE (default) = per-person substreams (common random numbers); TRUE = pre-7.1 shared streams for reproducing older results")
+       .property("legacy_mortality_lookup", &SHGInterface::get_legacy_mortality_lookup, &SHGInterface::set_legacy_mortality_lookup, "FALSE (default) = each year's mortality column from the smoker's CPD category that year, at their age; TRUE = pre-6.9.0 lookup (CS_CAT1 at age + 1) for reproducing older results")
        .property("cpd_format", &SHGInterface::get_cpd_format, &SHGInterface::set_cpd_format, "CPD output format: 'none' (fastest), 'sparse' (default, values only), 'legacy' (age (value) pairs for backwards compatibility), 'runs' (list(people, cpd) with one row per run of ages in one CPD category; fast and compact)")
        .property("output_file", &SHGInterface::get_output_file, &SHGInterface::set_output_file, "Output file path. Empty = return DataFrame (default); set path = write CSV to disk like CLI")
        .property("input_data_folder", &SHGInterface::get_input_data_folder, &SHGInterface::set_input_data_folder, "Set or get the base folder for input data files. The individual file names are hardcoded for simplicity.")

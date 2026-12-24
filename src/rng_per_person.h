@@ -28,14 +28,16 @@
 
 class PerPersonRngStreamRNG : public RNG_Strategy {
     typedef uint64_t Mat[3][3];
+    __extension__ typedef unsigned __int128 u128;  // GCC/Clang; __extension__ keeps -Wpedantic quiet
     static constexpr uint64_t M1 = 4294967087ULL, M2 = 4294944443ULL;
     // 2^32 mod M1 and 2^32 mod M2, used to fold 64-bit products.
     static constexpr uint64_t C1 = 209ULL, C2 = 22853ULL;
     static constexpr int kStreams = 4;
     // Draws generated per refill. A person begins a fresh substream for every stream, so the
-    // unused tail of a buffer is thrown away; 8 wastes less than 16 (about 10% faster at one
-    // thread) and gives the same numbers, because the sequence does not depend on buffering.
-    static constexpr int kBuf = 8;
+    // unused tail of a buffer is thrown away. With inverse-CDF sampling most streams need only
+    // one or a few draws per person, so a small buffer wastes least. The numbers do not depend
+    // on the buffer size.
+    static constexpr int kBuf = 4;
 
     struct Stream {
         uint64_t b[6];  // start of the current substream
@@ -56,13 +58,20 @@ class PerPersonRngStreamRNG : public RNG_Strategy {
         if (p >= mod) p -= mod;
         return p;
     }
+    // Row i of A*v mod m. The three products (each below 2^64) are summed exactly in 128 bits
+    // and reduced once, using 2^32 = c (mod m): the same result as reducing each product.
     static void matvec(const Mat A, const uint64_t* v, uint64_t* out, uint64_t mod, uint64_t c) {
         uint64_t r[3];
         for (int i = 0; i < 3; i++) {
-            uint64_t t = mulmod(A[i][0], v[0], mod, c) + mulmod(A[i][1], v[1], mod, c) +
-                         mulmod(A[i][2], v[2], mod, c);
-            while (t >= mod) t -= mod;
-            r[i] = t;
+            const u128 t = (u128)(A[i][0] * v[0]) + (u128)(A[i][1] * v[1]) +
+                           (u128)(A[i][2] * v[2]);  // < 3 * 2^64
+            // t = lo + 2^32 * hi with hi < 2^34, so lo + c * hi < 2^32 + 2^49.
+            uint64_t x = (uint64_t)t & 0xffffffffULL;
+            x += c * (uint64_t)(t >> 32);
+            x = (x & 0xffffffffULL) + c * (x >> 32);  // < 2^32 + c * 2^17
+            x = (x & 0xffffffffULL) + c * (x >> 32);  // < 2^32 + c
+            while (x >= mod) x -= mod;
+            r[i] = x;
         }
         out[0] = r[0]; out[1] = r[1]; out[2] = r[2];
     }

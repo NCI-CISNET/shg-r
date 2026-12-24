@@ -15,7 +15,9 @@ are omitted when uniform. With \code{cpd_format = "none"} there is no CPD column
 \code{cpd_format = "runs"} the result is instead \code{list(people, cpd)}: \code{people}
 is that data frame without the CPD column, and \code{cpd} has one row per run of ages in
 one CPD category (\code{person}, \code{start_age}, \code{end_age}, \code{cpd_category};
-see \code{\link{shg_expand_cpd_runs}}). If \code{attach_run_info = TRUE}, the same four-component
+see \code{\link{shg_expand_cpd_runs}}). \code{"runs"} is about three times faster than
+the default \code{"sparse"} for large runs; \code{\link{shg_join_cpd_runs}} joins its
+two tables into one data frame. If \code{attach_run_info = TRUE}, the same four-component
 bundle as \code{\link{shg_run}} (\code{results}, \code{original_config},
 \code{repro_config}, \code{run_info}); see that help page for definitions.
 }
