@@ -1,2 +1,3 @@
 install-and-try-load-params   Load bundled extdata parameter zips and run a quick benchmark.
 portable-yaml-workflow        Save/load portable YAML config and verify reproducible reruns.
+smoker-mortality-columns      Show which mortality column each smoker uses (engine 6.9.0) and prove it by experiment.

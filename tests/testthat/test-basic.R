@@ -272,7 +272,7 @@ test_that("getConfig() with no arguments works (R does not apply C++ default arg
   shg <- new(SHGInterface)
   cfg <- shg$getConfig()
   expect_type(cfg, "list")
-  expect_equal(cfg$config_version, "1.1")
+  expect_equal(cfg$config_version, "1.2")
   cfg_named <- shg$getConfig(debug = FALSE)
   expect_equal(sort(names(cfg)), sort(names(cfg_named)))
 })
@@ -290,7 +290,7 @@ test_that("getConfig() returns correct structure with config_version", {
   config <- shg_test$getConfig(debug = FALSE)
   
   expect_true(is.list(config))
-  expect_equal(config$config_version, "1.1")
+  expect_equal(config$config_version, "1.2")
   expect_true("rng_strategy" %in% names(config))
   expect_true("number_of_segments" %in% names(config))
   expect_true("num_threads" %in% names(config))

@@ -2,6 +2,25 @@
 
 ## 7.2.0 (unreleased)
 
+### Smoker mortality now depends on how much each person smokes (results change)
+
+- **The bug.** Mortality for current and former smokers ignored smoking intensity. The mortality file has a never-smoker column (`NS`) and one current-smoker column per CPD category (`CS_CAT1` = 3 cigarettes per day, ..., `CS_CAT6` = 60). The code that picked a smoker's column was lost when CPD became year-by-year categories, so every smoker's risk came from `CS_CAT1`, read one year of age too late (age + 1), and `CS_CAT6` was never loaded. Present since the 6.3.3.1 engine source.
+- **The fix.** Each year, a current smoker's risk comes from the column of their CPD category that year, at their age. A former smoker's Burns excess-risk blend uses the column of their category in the last year they smoked, so their risk continues from where it was when they quit (in the quit year the blend equals that column). Never smokers are unchanged.
+- **Example** (man born 1960, NHIS-2018 all-cause table): he smokes 20/day from 18, 10/day from 40, and quits at 45.
+
+  | Ages | Status | Before (all engines to 6.8.0) | Now |
+  |---|---|---|---|
+  | 18-39 | smoking 20/day | `CS_CAT1` at age + 1 | `CS_CAT3` at his age |
+  | 40-44 | smoking 10/day | `CS_CAT1` at age + 1 | `CS_CAT2` at his age |
+  | 45+ | former smoker | `NS` blended with `CS_CAT1` at age + 1 | `NS` blended with `CS_CAT2` at his age |
+
+  His yearly risk at 44 / 45 / 60 goes from 0.0040 / 0.0042 / 0.0088 to 0.0047 / 0.0054 / 0.0100.
+- **Effect** (bundled inputs, men born 1950, by average CPD): mean age at death +0.35 years for 3/day smokers, -0.7 for 10/day, -2.2 for 20/day, -3.2 for 30/day, -3.8 for 40/day and -4.4 for 60/day; never smokers unchanged.
+- `legacy_mortality_lookup = TRUE` restores the old lookup and reproduces earlier results exactly. Configs with `config_version` 1.0 or 1.1 load with `TRUE`; `getConfig()` now writes `config_version` 1.2 with the new field.
+- The number of smoking-status columns is read from the mortality file instead of being fixed at six. With the new lookup the file needs one `CS_CAT` column per CPD category; otherwise the run stops with an error before simulating.
+- `demo("smoker-mortality-columns")` shows the column each smoker gets and checks the rules by experiment. New tests fail if any column is ignored, read at the wrong age, or read for the wrong people.
+- Engine build id is now `6.9.0`.
+
 ### Xoshiro256 random number strategy (opt-in)
 
 - New `rng_strategy = "Xoshiro256"` uses xoshiro256++ with per-person streams, so like the default `RngStream` it gives common random numbers: results do not depend on `number_of_segments` or `num_threads`, and a scenario change leaves unaffected people's draws unchanged.
@@ -13,6 +32,8 @@
 ### CPD runs output and faster simulations
 
 - New `cpd_format = "runs"` returns `list(people, cpd)`. `people` is the usual data frame without the `cigarettes_per_day` column. `cpd` has one row per run of consecutive ages in one CPD category (`person`, `start_age`, `end_age`, `cpd_category`, where categories 1 to 6 stand for 3, 10, 20, 30, 40 and 60 cigarettes per day). Smokers average about two runs each, so this is much smaller than one value per year. It is also nearly as fast as `cpd_format = "none"`, because worker threads build the runs and no R string is created per smoker. `shg_expand_cpd_runs()` expands the runs to one row per person and age. `"sparse"` stays the default.
+- New `shg_join_cpd_runs()` puts a `"runs"` result back into one data frame, ready to analyse or write to CSV: `shape = "runs"` (default; one row per run with the person's columns), `"years"` (one row per person and smoking age) or `"sparse"` (one row per person with the CPD string, identical to `cpd_format = "sparse"`). Never smokers get one row with `NA` CPD columns unless `keep_never_smokers = FALSE`.
+- `"sparse"` stays the default. The README and help pages now recommend `cpd_format = "runs"` with `shg_join_cpd_runs()` for large runs. Per 1M people at 10 threads, `"runs"` takes 0.05 s against 0.14 s for `"sparse"`, and 0.11 s including the join.
 - Faster runs with identical output (all golden-output tests unchanged):
   - With per-person streams (`RngStream` by default, and `Xoshiro256`), CPD draws stop at the last age that is output instead of continuing to age 99. Later draws come from the person's own streams and were never used.
   - The per-person `RngStream` generator refills 8 draws at a time instead of 16, wasting fewer draws at the end of each person's streams.
@@ -27,6 +48,41 @@
   | `Xoshiro256` | 10 | 0.36 s | 0.30 s | 0.14 s |
 
   `legacy_rng_streams = TRUE` runs are unchanged apart from the smaller fixed cost.
+
+### Inverse-CDF sampling for per-person streams (results change)
+
+- With per-person streams (`RngStream` by default, and `Xoshiro256`), each event now uses a single random number instead of one per year of age. Initiation, cessation and death each use one uniform u; the event happens at the first age where u exceeds S(a), the probability of no event through age a (the product of 1 − p over the yearly probabilities). CPD uses one draw for how long a person keeps their category and one for the category they move to. Draws per person fall from about 150 to about 7.
+- This samples exactly the same distributions as one draw per year. In checks with 400k–4M people per arm, all distributions agreed within sampling error: initiation, cessation and death ages (overall and by smoking status), CPD category by age, average CPD and runs per smoker. New tests in `test-inverse-cdf.R` check this.
+- Scenario comparisons keep common random numbers. Each event has its own random number, so a scenario such as `immediate_cessation_year` leaves everything before it unchanged for every person.
+- **Results differ for the same seed** from 7.2.0-rc.1 and the 7.1.0 per-person streams. `legacy_rng_streams = TRUE` (one draw per year, shared streams) and `MersenneTwister` are unchanged and still reproduce 7.0.0. Engine build id is now `6.8.0`.
+- Faster, most of all for the default `RngStream`. Timings for 1M people, `cpd_format = "runs"`, same setup as above:
+
+  | Strategy | Threads | One draw per year | Inverse CDF |
+  |---|---|---|---|
+  | `RngStream` (default) | 1 | 1.33 s | 0.66 s |
+  | `RngStream` (default) | 10 | 0.21 s | 0.13 s |
+  | `Xoshiro256` | 1 | 0.73 s | 0.50 s |
+  | `Xoshiro256` | 10 | 0.13 s | 0.11 s |
+
+  With the default `cpd_format = "sparse"`, `RngStream` at 10 threads takes 0.29 s (0.47 s in 7.2.0-rc.1). The per-person `RngStream` buffer is now 4 draws.
+
+### Input tables kept between calls (identical output)
+
+- An `SHGInterface` object now keeps the input tables it loaded and reuses them on later calls (`runSimFromFixedValues()`, `runSimFromDataFrame()`, `get_data_shape()`) while the four input paths and each file's size and modification time stay the same. Changing `input_data_folder` or a file name, or editing a file, loads the tables again.
+- This removes the fixed cost of about 0.05 s from every call after the first, which matters for loops of many runs on one object (calibration, scenario sweeps). 1M people, `cpd_format = "runs"`, repeated calls on one object: `RngStream` 0.14 s → 0.09 s and `Xoshiro256` 0.12 s → 0.07 s at 10 threads; a 1,000-person run takes 0.001 s instead of 0.046 s. A new object, or the first call, costs the same as before.
+
+### Faster inverse-CDF event ages (identical output)
+
+- With per-person streams, the initiation age, the cessation age and the never-smoker part of mortality are now found by binary search in precomputed survival rows instead of a year-by-year walk. Each row (by race, sex, birth year and start age) is built once per thread with the same products as the walk, so results are bit-identical. The per-year walk is still used for current- and former-smoker mortality and CPD, whose survival depends on the person's own history. Shared streams (`legacy_rng_streams = TRUE`, `MersenneTwister`) are unchanged.
+- The per-person `RngStream` substream jump now reduces each matrix row once instead of once per product (exact integer arithmetic, same numbers).
+- Timings for 1M people, `cpd_format = "runs"`, same setup as above:
+
+  | Strategy | Threads | 7.2.0 inverse CDF | Now, new object | Now, repeated calls on one object |
+  |---|---|---|---|---|
+  | `RngStream` (default) | 1 | 0.68 s | 0.40 s | 0.35 s |
+  | `RngStream` (default) | 10 | 0.14 s | 0.10 s | 0.05 s |
+  | `Xoshiro256` | 1 | 0.50 s | 0.33 s | 0.28 s |
+  | `Xoshiro256` | 10 | 0.12 s | 0.09 s | 0.04 s |
 
 ## 7.1.0 (unreleased)
 

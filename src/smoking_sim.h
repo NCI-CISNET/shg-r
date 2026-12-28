@@ -154,7 +154,9 @@ class Smoking_Simulator {
       enum SmokingIntensity {SMKR_Light = 0, SMKR_LgtMed, SMKR_Medium, SMKR_MedHvy, SMKR_Heavy, SMKR_NumGroups, SMKR_Uninitialized};
 
       // Columns in the mortality parameter file (all-cause or other-cause, etc.)
-      enum MortalityColumns {COL_Never = 0, COL_Current_Q1, COL_Current_Q2, COL_Current_Q3, COL_Current_Q4, COL_Current_Q5, COL_NumColumns};
+      // Mortality file columns after RACE/SEX/YOB/AGE: NS, then one current-smoker column per CPD
+      // category (CS_CAT1, CS_CAT2, ...). The number of columns is read from the file.
+      enum MortalityColumns {COL_Never = 0, COL_Current_Q1};
 
       // These 2 enums are used to write the input tag for the web version output
       enum Sex {SEX_Male = 0, SEX_Female, NUM_SEXES};
@@ -296,6 +298,64 @@ class Smoking_Simulator {
       // false for shared streams (MersenneTwister, legacy RngStream), where every draw shifts
       // the next person's numbers.
       bool gbPerPersonRng = false;
+      // Per-person RNG streams only: inverse-CDF sampling. Each event (initiation, cessation,
+      // death, and each CPD category change) uses one uniform u: with S(a) the probability of no
+      // event through age a (the product of 1 - p over the yearly probabilities p), the event
+      // happens at the first age where u > S(a). This samples exactly the same distribution as
+      // one draw per year, with far fewer draws. Off for shared streams (MersenneTwister,
+      // legacy RngStream), which keep one draw per year so earlier results reproduce.
+      bool gbInverseCdf = false;
+      // Smoker mortality columns. By default each year a current smoker's risk comes from the
+      // column of their CPD category that year, and a former smoker's Burns excess-risk blend
+      // uses the column of their category in the last year they smoked, so risk continues
+      // from the smoking years; both at the person's age. gbLegacyMortalityLookup restores the
+      // pre-6.9.0 lookup, CS_CAT1 at age + 1 for every smoker, to reproduce earlier results.
+      bool gbLegacyMortalityLookup = false;
+      int giMortColByAge[100];               // column for each smoking age (initiation + m)
+      int giNumMortColAges = 0;
+      int giFormerMortCol = COL_Current_Q1;  // column for the former-smoker blend
+      void SetSmokerMortalityColumns();
+      int CurrentSmokerMortCol(short wAge) const {
+         long m = long(wAge) - long(gwPersonsInitAge);
+         if (m < 0) m = 0;
+         if (m > giNumMortColAges - 1) m = giNumMortColAges - 1;
+         return giMortColByAge[m];
+      }
+      double SmokerMortalityProb(long lMortalityLocation, int iCol) const {
+         if (!gbLegacyMortalityLookup) return gdMortalityProbs[lMortalityLocation + iCol];
+         // The old lookup read past the end of a 6-column row: CS_CAT1 of the next age row.
+         const long idx = lMortalityLocation + glMortTabAgeOffset + COL_Current_Q1;
+         return idx < long(gwNumRaceValues) * glMortTabRaceOffset ? gdMortalityProbs[idx] : -1;
+      }
+      double gdMortU = 0, gdMortS = 1;  // this person's mortality uniform and survival so far
+      // Inverse CDF, never-smoker mortality: survival from the first mortality age, by table row
+      // (race, sex, birth year). S[i] is survival through age gwMinMortalityAge + i, built with
+      // the same products as the per-year loop, so lookups give identical results.
+      struct NeverMortRow {
+         std::vector<double> S;
+         long firstMissing;  // index of the first age with no probability (-1), or S.size()
+      };
+      std::unordered_map<long, NeverMortRow> gNeverMortRows;
+      const NeverMortRow& GetNeverMortRow(long lMortalityOffset);
+      // Inverse CDF, initiation and cessation: survival from a start age, by table row, birth
+      // year and start age. S[i] is the probability of no event through age start + i, with the
+      // same products, immediate-cessation rule and stopping rules as the per-year loop; the
+      // loop would scan exactly S.size() ages if no event happened.
+      std::unordered_map<unsigned long long, std::vector<double>> gInitRows, gCessRows;
+      // Cessation rows are keyed by start age too, so a population spanning many birth years
+      // could hold many. Past this many stored values, rows are built per person instead.
+      static constexpr size_t kMaxCessRowValues = size_t(1) << 20;  // 8 MB per simulator
+      size_t gCessRowValues = 0;
+      std::vector<double> gCessScratch;
+      bool gbRowsImmediateCessation = false;
+      short gwRowsImmediateCessYear = 0;
+      void CheckEventRowSettings();
+      const std::vector<double>& GetInitRow(long lSearchOffset);
+      const std::vector<double>& GetCessRow(long lSearchOffset, short wStartAge);
+      static unsigned long long EventRowKey(long lSearchOffset, short wYOB, short wStartAge) {
+         return ((unsigned long long)(unsigned long)lSearchOffset << 32) |
+                ((unsigned long long)(unsigned short)wYOB << 16) | (unsigned short)wStartAge;
+      }
    
    private:
       // Data loading statistics (for warnings/info)

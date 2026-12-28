@@ -81,7 +81,7 @@ test_that("legacy streams still depend on segment count", {
 test_that("config_version decides the legacy_rng_streams default", {
   shg <- new(SHGInterface)
   cfg <- shg$getConfig()
-  expect_equal(cfg$config_version, "1.1")
+  expect_equal(cfg$config_version, "1.2")
   expect_false(cfg$legacy_rng_streams)
 
   # Pre-CRN (1.0) configs reproduce the old shared-stream results.

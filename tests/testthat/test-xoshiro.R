@@ -11,6 +11,13 @@
   shg
 }
 
+# Golden results predate the smoker mortality fix (engine 6.9.0).
+.xo_golden_shg <- function() {
+  shg <- .xo_shg()
+  shg$legacy_mortality_lookup <- TRUE
+  shg
+}
+
 .xo_quiet <- function(expr) {
   utils::capture.output(out <- expr)
   out
@@ -37,8 +44,8 @@ test_that("xoshiro_seed defaults, validates and resets", {
 test_that("Xoshiro256 output is unchanged from stored golden results", {
   skip_on_cran()
   golden <- readRDS(test_path("fixtures", "engine-output-golden-xoshiro.rds"))
-  expect_identical(.xo_quiet(.xo_shg()$runSimFromFixedValues(1000, 0, 0, 1950)), golden$cohort_1950)
-  expect_identical(.xo_quiet(.xo_shg()$runSimFromFixedValues(1000, 0, 0, 2010)), golden$cohort_2010)
+  expect_identical(.xo_quiet(.xo_golden_shg()$runSimFromFixedValues(1000, 0, 0, 1950)), golden$cohort_1950)
+  expect_identical(.xo_quiet(.xo_golden_shg()$runSimFromFixedValues(1000, 0, 0, 2010)), golden$cohort_2010)
 })
 
 test_that("Xoshiro256 results do not depend on segment or thread count", {

@@ -112,3 +112,57 @@ test_that("cpd_format accepts runs", {
   expect_identical(shg$cpd_format, "runs")
   expect_error(shg$cpd_format <- "list", "'none', 'sparse', 'legacy', or 'runs'")
 })
+
+test_that("shg_join_cpd_runs joins runs to people", {
+  people <- data.frame(sex = c(0, 1, 0), birth_cohort = c(1950, 1960, 1970))
+  runs <- data.frame(person = c(3, 1, 1), start_age = c(20, 18, 15),
+                     end_age = c(20, 19, 17), cpd_category = c(6, 1, 3))
+  x <- list(people = people, cpd = runs)
+
+  j <- shg_join_cpd_runs(x)
+  expect_named(j, c("person", "sex", "birth_cohort", "start_age", "end_age",
+                    "cpd_category", "cigarettes_per_day"))
+  expect_equal(j$person, c(1, 1, 2, 3))
+  expect_equal(j$birth_cohort, c(1950, 1950, 1960, 1970))
+  expect_equal(j$start_age, c(15, 18, NA, 20))
+  expect_equal(j$cigarettes_per_day, c(20, 3, NA, 60))
+  expect_equal(shg_join_cpd_runs(x, keep_never_smokers = FALSE)$person, c(1, 1, 3))
+
+  y <- shg_join_cpd_runs(x, "years")
+  expect_equal(y$person, c(1, 1, 1, 1, 1, 2, 3))
+  expect_equal(y$age, c(15, 16, 17, 18, 19, NA, 20))
+  expect_equal(y$cigarettes_per_day, c(20, 20, 20, 3, 3, NA, 60))
+  expect_equal(nrow(shg_join_cpd_runs(x, "years", keep_never_smokers = FALSE)), 6)
+
+  s <- shg_join_cpd_runs(x, "sparse")
+  expect_equal(s$cigarettes_per_day, c("20, 20, 20, 3, 3", "", "60"))
+  expect_equal(s[names(people)], people)
+
+  none <- list(people = people, cpd = runs[0, ])
+  expect_equal(shg_join_cpd_runs(none)$person, 1:3)
+  expect_equal(nrow(shg_join_cpd_runs(none, keep_never_smokers = FALSE)), 0)
+  expect_equal(shg_join_cpd_runs(none, "sparse")$cigarettes_per_day, rep("", 3))
+
+  expect_error(shg_join_cpd_runs(runs), "list\\(people, cpd\\)")
+  expect_error(shg_join_cpd_runs(list(people = people, cpd = data.frame(x = 1))), "cpd_format")
+  bad <- runs
+  bad$person[1] <- 4
+  expect_error(shg_join_cpd_runs(list(people = people, cpd = bad)), "row numbers")
+})
+
+test_that("shg_join_cpd_runs sparse shape matches cpd_format = \"sparse\"", {
+  for (rng in c("RngStream", "Xoshiro256")) {
+    runs <- quiet_run(runs_shg(rng, "runs", threads = 2), 3000, 1950)
+    sparse <- quiet_run(runs_shg(rng, "sparse", threads = 2), 3000, 1950)
+    expect_identical(shg_join_cpd_runs(runs, "sparse"), sparse)
+    expect_equal(nrow(shg_join_cpd_runs(runs)),
+                 nrow(runs$cpd) + sum(tabulate(runs$cpd$person, 3000) == 0))
+  }
+  pop <- data.frame(race = 0, sex = 0, birth_cohort = rep(c(1940, 1950, 2010), 200))
+  res <- list()
+  for (cpd in c("runs", "sparse")) {
+    shg <- runs_shg("RngStream", cpd, threads = 2)
+    utils::capture.output(res[[cpd]] <- shg$runSimFromDataFrame(pop))
+  }
+  expect_identical(shg_join_cpd_runs(res$runs, "sparse"), res$sparse)
+})
