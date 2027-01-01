@@ -974,12 +974,7 @@ const Smoking_Simulator::NeverMortRow& Smoking_Simulator::GetNeverMortRow(long l
 // Cigarettes per day for CPD group lGroup (0-based): the Burns formula's average CPD and the
 // cigarettes per day written by the sparse, legacy and file outputs.
 double Smoking_Simulator::CpdCategoryValue(long lGroup) const {
-   static const double kDefaultCpd[6] = {3.0, 10.0, 20.0, 30.0, 40.0, 60.0};
-   if (!gdCpdCategoryValues.empty()) {
-      if (lGroup < (long)gdCpdCategoryValues.size()) return gdCpdCategoryValues[lGroup];
-   } else if (gwNumSmokingGrps == 6) {
-      return kDefaultCpd[lGroup];
-   }
+   if (lGroup < (long)gdCpdCategoryValues.size()) return gdCpdCategoryValues[lGroup];
    throw SimException("Error", "Cigarettes per day are needed for each CPD category: set one value per "
                                "CPD category (cpd_category_values).");
 }
@@ -2461,6 +2456,11 @@ std::lock_guard<std::mutex> lock(dataMutex);
                                  (long(wAgeValue - gwMinMortalityAge) * glMortTabAgeOffset)   +
                                   long(i);
             gdMortalityProbs[lCurrArrayLocation] = dCurrProbability;
+         }
+         if (strtok(NULL, ",") != NULL) {
+            snprintf(sErrorMessage, sizeof(sErrorMessage), "Mortality file %s line %ld has more than the %ld smoking-status columns of the first data row.\n",
+               sMortalityFileName, lNumLinesRead, lNumStatusCols);
+            throw SimException("Error", sErrorMessage);
          }
       }
 

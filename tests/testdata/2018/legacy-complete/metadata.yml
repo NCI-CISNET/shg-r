@@ -1,0 +1,8 @@
+# Cigarettes-per-day categories of cpd.csv (NHIS, US)
+cpd_categories:
+  1: {min: 1,  max: 5,    value: 3}
+  2: {min: 6,  max: 15,   value: 10}
+  3: {min: 16, max: 25,   value: 20}
+  4: {min: 26, max: 35,   value: 30}
+  5: {min: 36, max: 45,   value: 40}
+  6: {min: 46, max: null, value: 60}

@@ -4,34 +4,35 @@
 \alias{shg_cpd_to_cigarettes}
 \title{Cigarettes per day for CPD category indexes}
 \usage{
-shg_cpd_to_cigarettes(category, values = c(3, 10, 20, 30, 40, 60))
+shg_cpd_to_cigarettes(category, values)
 }
 \arguments{
 \item{category}{Integer vector of CPD category indexes (1, 2, ...). \code{NA} stays
 \code{NA}.}
 
-\item{values}{Cigarettes per day for each category, in category order. The default
-is for the 6 categories of the bundled inputs. A \code{cpd_format = "runs"} result
-carries the values the simulation used (the simulator's \code{cpd_category_values})
-as the \code{"cpd_category_values"} attribute of its \code{cpd} data frame.}
+\item{values}{Required: cigarettes per day for each category, in category order, as
+positive whole numbers. There is no default. A \code{cpd_format = "runs"} result
+stores the values used in the simulation in
+\code{attr(x$cpd, "cpd_category_values")}.}
 }
 \value{
 A numeric vector the length of \code{category}: cigarettes per day for each
 index.
 }
 \description{
-With \code{cpd_format = "runs"}, CPD is reported as category indexes (1, 2, ...): the
-columns of the CPD input file. This maps each index to cigarettes per day, the values
-the \code{"sparse"} and \code{"legacy"} formats and file output report.
+Translates CPD category numbers (1, 2, ...) into cigarettes per day. Use it to add a
+column to a \code{cpd_format = "runs"} result. To combine people and CPD into one
+table, use \code{\link{shg_join_cpd_runs}}.
 }
 \examples{
-shg_cpd_to_cigarettes(c(1, 3, 6))
+shg_cpd_to_cigarettes(c(1, 3, 6), values = c(3, 10, 20, 30, 40, 60))
 shg_cpd_to_cigarettes(c(1, 2, 5), values = c(5, 15, 25, 35, 50))
 
 shg <- new(SHGInterface)
 shg$input_data_folder <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
 shg$cpd_format <- "runs"
 sim <- shg$runSimFromFixedValues(200, 0, 0, 1950)
-sim$cpd$cigarettes_per_day <- shg_cpd_to_cigarettes(sim$cpd$cpd_category)
+sim$cpd$cigarettes_per_day <-
+  shg_cpd_to_cigarettes(sim$cpd$cpd_category, attr(sim$cpd, "cpd_category_values"))
 head(sim$cpd)
 }

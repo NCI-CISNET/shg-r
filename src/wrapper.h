@@ -56,7 +56,7 @@ struct CpdRunsBuffer {
     std::vector<int> person;      // 1-based row in the people data frame
     std::vector<int> start_age;
     std::vector<int> end_age;     // inclusive
-    std::vector<int> category;    // 1..6 = 3, 10, 20, 30, 40, 60 cigarettes per day
+    std::vector<int> category;    // 1, 2, ...: CPD category
 };
 
 class SHGInterface {
@@ -121,8 +121,9 @@ public:
     // true = pre-6.9.0 smoker mortality lookup (CS_CAT1 at age + 1 for every smoker).
     bool legacy_mortality_lookup = false;
     // Cigarettes per day for each CPD category, used only by the former-smoker Burns formula.
-    // Empty = 3, 10, 20, 30, 40, 60 (requires 6 categories in the CPD file).
+    // Empty = taken from the parameter set's metadata.yml (required then; see R/cpd_values.R).
     vector<double> cpd_category_values;
+    vector<double> run_cpd_values; // the values the current run uses
     string cpd_format = "sparse"; // "none", "sparse" (default), "legacy" (age (value) pairs), "runs" (category runs)
     string output_file = "";      // Empty = return DataFrame; set path = write to disk like CLI
     

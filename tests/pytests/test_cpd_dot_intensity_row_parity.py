@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import sys
+import pathlib
 import tempfile
 from typing import List, Optional, Tuple
 
@@ -25,6 +26,9 @@ DATA_VERSION = "NHIS-1965-2018"
 _REPO_TMP = REPO_ROOT / "tmp"
 
 CPD_FULL_NAME = "cpd.csv"
+CPD_METADATA = (
+    pathlib.Path(__file__).resolve().parents[2] / "inst" / "extdata" / "2018" / "smok" / "metadata.yml"
+)
 
 
 def _legacy_cpd_lines_from_canonical_csv() -> List[str]:
@@ -36,7 +40,11 @@ def _legacy_cpd_lines_from_canonical_csv() -> List[str]:
 
 def _mk_test_tempdir(prefix: str) -> str:
     _REPO_TMP.mkdir(parents=True, exist_ok=True)
-    return tempfile.mkdtemp(prefix=prefix, dir=str(_REPO_TMP))
+    path = tempfile.mkdtemp(prefix=prefix, dir=str(_REPO_TMP))
+    # the CPD files written here need the category values of the bundled inputs
+    with open(os.path.join(path, "metadata.yml"), "w", encoding="utf-8") as f:
+        f.write(CPD_METADATA.read_text(encoding="utf-8"))
+    return path
 
 NHIS_CPD_EXPECTED_LINE_COUNT = 43615
 NHIS_CPD_EXPECTED_ALL_DOT_INTENSITY_ROWS_DROPPED = 0

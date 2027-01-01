@@ -100,6 +100,11 @@ def nhis_legacy_wrapped_paths_from_csv() -> dict[str, str]:
         )
         return str(out_path.resolve())
 
+    # category values of cpd.txt, found next to it
+    (out_dir / "metadata.yml").write_text(
+        (NHIS_CSV_COMPLETE / "metadata.yml").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
     return {
         "init_prob": _write(wrap_initiation_csv_as_legacy_txt, "initiation.csv"),
         "cess_prob": _write(wrap_cessation_csv_as_legacy_txt, "cessation.csv"),
