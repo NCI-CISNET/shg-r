@@ -146,7 +146,6 @@ void LoadValue(char* sDest, char* sSource, int iValueNum);
 void ModifyCutoffYear(char*);
 bool RunFromParameters(char*, char*, char*, char*, char*, char*, char*, char*, char*, char*);
 void RunInterface();
-int RunWebVersion(const char *sInputFileName);
 char* Str_toupper(char *s);
 char* Str_tolower(char *s);
 void Usage();
@@ -166,6 +165,7 @@ string RngStreamToString(unsigned long arr[], int length);
 struct alignas(64) SegmentParams {
    // Hot data (accessed frequently in worker threads) - grouped together
    SmokingSimulatorSharedData* sharedData;
+  std::vector<double> cpdValues;
    RNG_Strategy* preCreatedRng;  // Pre-created RNG to avoid lock contention
    long startRep;
    long endRep;
@@ -247,7 +247,7 @@ int main(int argc, char* argv[]) {
 
       // 1 input parameter, could be a call Run the program for the web-based version of application
       case 2:
-         iReturnValue = RunWebVersion(argv[1]);
+         iReturnValue = RunWebVersion(argv[1], std::vector<double>());
          break;
 
       // 3 input parameters, Create a data file - FOR TESTING ONLY - NOT TO BE USED IN SIMULATIONS
@@ -843,6 +843,7 @@ void RunSegment(SegmentParams& params) {
       
       // Create simulator using shared data
       Smoking_Simulator simulator(params.sharedData, params.outputType, params.cessationYear);
+      simulator.gdCpdCategoryValues = params.cpdValues;
       
       // Prefetch probability arrays into cache at segment start
       // This warms up the cache before first access, reducing initial cache misses
@@ -966,7 +967,7 @@ static char* DupCStr(const char* s) {
 
 // Runs the application using a single data file containing all necessary information.
 // The output from this run is written in XML-style tags
-int RunWebVersion(const char * sInputFileName)
+int RunWebVersion(const char * sInputFileName, const std::vector<double>& cpdValues)
 {
    bool bRunApp = true,
         bHaveVectorValues = false,
@@ -1720,6 +1721,12 @@ int RunWebVersion(const char * sInputFileName)
                                             sFILE_MortalityProb,   sFILE_Quintiles,
                                             sFILE_CPDData,   wOutputType,
                                             wCessationYear);
+         pSimulator->gdCpdCategoryValues = cpdValues;
+         const std::string cpdProblem = pSimulator->CpdInputProblem(cpdValues);
+         if (!cpdProblem.empty()) {
+            WriteToFile(pErrorStream, "\n<ERROR>\n%s\n</ERROR>\n<CALLPATH>\nMain:RunWebVersion()\n</CALLPATH>\n", cpdProblem.c_str());
+            bRunApp = false;
+         }
 
          // You may use additional strategies of class RNG_Strategy and instantiate them here without changing the smoking_sim class
          if (strcmp(sRNGStrategy, "RngStream") == 0){
@@ -1881,6 +1888,7 @@ int RunWebVersion(const char * sInputFileName)
                strncpy(params.tempFilePath, tempFiles[seg].c_str(), sizeof(params.tempFilePath) - 1);
                params.tempFilePath[sizeof(params.tempFilePath) - 1] = '\0';  // Ensure null termination
                params.sharedData = pSharedData;
+               params.cpdValues = cpdValues;
                memcpy(params.rngSeed, rngStreamSeed, sizeof(params.rngSeed));
                params.outputType = 1; // OUT_DataOnly
                params.cessationYear = wCessationYear;

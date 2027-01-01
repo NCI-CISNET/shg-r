@@ -33,7 +33,7 @@ everyone appears. If \code{FALSE}, they are left out. Ignored for \code{"sparse"
 
 \item{values}{Cigarettes per day for each CPD category (see
 \code{\link{shg_cpd_to_cigarettes}}). By default, the values the simulation used,
-stored with \code{x$cpd}; 3, 10, 20, 30, 40, 60 if they are missing.}
+stored with \code{x$cpd}; required if they are missing there.}
 }
 \value{
 A \code{data.frame}. For \code{"runs"} and \code{"years"}, the first column is

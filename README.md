@@ -255,7 +255,7 @@ shg$legacy_mortality_lookup <- TRUE
 
 ## CPD Output Format
 
-The CPD input file defines CPD categories, one per `CAT` column (6 in the bundled NHIS-2018 inputs). Internally, and in the `"runs"` format, CPD is a **category index** (1, 2, ...). Every other output reports **cigarettes per day**, mapped from the index with `cpd_category_values` (default 3, 10, 20, 30, 40, 60 for 6 categories). The `cpd_format` property controls how CPD is returned:
+The CPD input file defines CPD categories, one per `CAT` column (6 in the bundled NHIS-2018 inputs). Internally, and in the `"runs"` format, CPD is a **category index** (1, 2, ...). Every other output reports **cigarettes per day**, mapped from the index with each category's value (see below). The `cpd_format` property controls how CPD is returned:
 
 ```r
 shg$cpd_format <- "sparse"  # Default: `cigarettes_per_day` string per smoker: "20, 20, 10, 3"
@@ -266,16 +266,38 @@ shg$cpd_format <- "none"    # No CPD
 
 The `sparse` strings hold one value per smoking age, starting at the initiation age, so the age of the i-th value is `smoking_initiation_age + i - 1`. Never smokers get `""`. File output (`output_file`) always writes cigarettes per day, in the legacy layout.
 
-With a CPD file that does not have 6 categories, set one cigarettes-per-day value per category; a run stops with an error until you do. The values are used for the cigarettes per day output and by the former-smoker mortality formula, which uses each person's average CPD:
+### CPD categories
 
-```r
-shg$cpd_category_values <- c(3, 10, 20, 30, 50)  # CPD file with 5 categories
+**You must specify a cigarettes-per-day value for every CPD category, including when the CPD file has 6.** SHG-R has no default values. A run without them stops with an error.
+
+Give one value per category (each `CAT` column of the CPD file), in the smoking parameter set's `metadata.yml` or in the `cpd_category_values` property. The values are used for the cigarettes per day output and by the former-smoker mortality formula, which uses each person's average CPD. The mortality file needs exactly one `CS_CAT` column per category.
+
+Earlier versions of SHG-R assumed 6 categories worth 3, 10, 20, 30, 40 and 60 cigarettes per day. They are shown below for reference only, and may not suit your parameter set.
+
+Either add a `cpd_categories` block to the smoking parameter set's `metadata.yml` (next to `cpd.csv`, or one level above a `params/` folder; `load_params()` picks it up). This is the block for the US (NHIS) categories; `value` is what the simulation uses:
+
+```yaml
+cpd_categories:
+  1: {min: 1,  max: 5,    value: 3}
+  2: {min: 6,  max: 15,   value: 10}
+  3: {min: 16, max: 25,   value: 20}
+  4: {min: 26, max: 35,   value: 30}
+  5: {min: 36, max: 45,   value: 40}
+  6: {min: 46, max: null, value: 60}
 ```
 
-`shg_cpd_to_cigarettes()` maps category indexes to cigarettes per day (default 3, 10, 20, 30, 40, 60):
+or set them yourself, which takes precedence over `metadata.yml`:
 
 ```r
-shg_cpd_to_cigarettes(c(1, 3, 6))                                # 3 20 60
+shg$cpd_category_values <- c(3, 10, 20, 30, 40, 60)
+```
+
+Values must be positive integers, exactly one per category; `min` and `max`, when given, must be integers around `value`. With neither source, a run stops with an error: there are no default values, because categories differ between countries.
+
+`shg_cpd_to_cigarettes()` maps category indexes to cigarettes per day, given the `values` of your parameter set:
+
+```r
+shg_cpd_to_cigarettes(c(1, 3, 6), values = c(3, 10, 20, 30, 40, 60))  # 3 20 60
 shg_cpd_to_cigarettes(c(1, 5), values = c(3, 10, 20, 30, 50))    # 3 50
 ```
 
