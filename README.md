@@ -255,35 +255,51 @@ shg$legacy_mortality_lookup <- TRUE
 
 ## CPD Output Format
 
-The `cpd_format` property controls how cigarettes-per-day data is returned:
+The CPD input file defines CPD categories, one per `CAT` column (6 in the bundled NHIS-2018 inputs). Internally, and in the `"runs"` format, CPD is a **category index** (1, 2, ...). Every other output reports **cigarettes per day**, mapped from the index with `cpd_category_values` (default 3, 10, 20, 30, 40, 60 for 6 categories). The `cpd_format` property controls how CPD is returned:
 
 ```r
-shg$cpd_format <- "sparse"  # Default: one data frame, CPD as a string per smoker: "20, 20, 10, 3"
-shg$cpd_format <- "runs"    # Recommended for speed: list(people, cpd), one row per CPD run
+shg$cpd_format <- "sparse"  # Default: `cigarettes_per_day` string per smoker: "20, 20, 10, 3"
+shg$cpd_format <- "legacy"  # `cigarettes_per_day` as age (value) pairs: "17 (20), 18 (20), 19 (10)"
+shg$cpd_format <- "runs"    # Recommended for speed: list(people, cpd), one row per run of one category index
 shg$cpd_format <- "none"    # No CPD
-shg$cpd_format <- "legacy"  # Backwards compatible: "17 (20), 18 (20), 19 (10)"
 ```
 
-The `sparse` strings hold one value per smoking age, starting at the initiation age, so the age of the i-th value is `smoking_initiation_age + i - 1`. Never smokers get `""`.
+The `sparse` strings hold one value per smoking age, starting at the initiation age, so the age of the i-th value is `smoking_initiation_age + i - 1`. Never smokers get `""`. File output (`output_file`) always writes cigarettes per day, in the legacy layout.
 
-**For performance, use `"runs"`.** With many threads, building one R string per smoker takes longer than the simulation itself. `"runs"` skips the strings, and `shg_join_cpd_runs()` turns the result into one data frame when you want one, for example to write a CSV:
+With a CPD file that does not have 6 categories, set one cigarettes-per-day value per category; a run stops with an error until you do. The values are used for the cigarettes per day output and by the former-smoker mortality formula, which uses each person's average CPD:
 
 ```r
+shg$cpd_category_values <- c(3, 10, 20, 30, 50)  # CPD file with 5 categories
+```
+
+`shg_cpd_to_cigarettes()` maps category indexes to cigarettes per day (default 3, 10, 20, 30, 40, 60):
+
+```r
+shg_cpd_to_cigarettes(c(1, 3, 6))                                # 3 20 60
+shg_cpd_to_cigarettes(c(1, 5), values = c(3, 10, 20, 30, 50))    # 3 50
+```
+
+**For performance, use `"runs"` and `rng_strategy = "Xoshiro256"`.** With many threads, building one R string per smoker takes longer than the simulation itself. `"runs"` skips the strings, and `shg_join_cpd_runs()` turns the result into one data frame with cigarettes per day when you want one, for example to write a CSV:
+
+```r
+shg$rng_strategy <- "Xoshiro256"
 shg$cpd_format <- "runs"
 sim <- shg$runSimFromFixedValues(1e6, 0, 0, 1950)
 histories <- shg_join_cpd_runs(sim)  # one row per CPD run, with the person's columns
 write.csv(histories, "histories.csv", row.names = FALSE)
 ```
 
-Timings for 1M people (mean of birth cohorts 1940, 1960, 1980 and 2000; NHIS-2018 inputs, default `RngStream`, 12-core Apple M3 Pro):
+Timings for 1M people at 10 threads (mean of birth cohorts 1940, 1960, 1980 and 2000; NHIS-2018 inputs, 12-core Apple M3 Pro):
 
-| `cpd_format` | 10 threads | 1 thread | Result size |
+| `cpd_format` | `Xoshiro256` | `RngStream` (default) | Result size |
 |---|---|---|---|
-| `"none"` | 0.044 s | 0.30 s | 11 MB |
-| `"runs"` | 0.049 s | 0.34 s | 24 MB |
-| `"runs"` + `shg_join_cpd_runs()` | 0.114 s | 0.40 s | 46 MB |
-| `"sparse"` (default) | 0.144 s | 0.43 s | 38 MB |
-| `"legacy"` | 0.262 s | 0.54 s | 81 MB |
+| `"none"` | 0.036 s | 0.045 s | 11 MB |
+| `"runs"` | 0.039 s | 0.047 s | 24 MB |
+| `"runs"` + `shg_join_cpd_runs()` | 0.105 s | 0.113 s | 46 MB |
+| `"sparse"` (default) | 0.123 s | 0.143 s | 38 MB |
+| `"legacy"` | 0.224 s | 0.246 s | 81 MB |
+
+Single-threaded, `Xoshiro256` is about 1.8 times as fast as `RngStream`. The two strategies give different (equally valid) results for the same population; see the RNG notes above.
 
 ### CPD runs
 
@@ -292,19 +308,17 @@ Each smoker's CPD stays in one category for long stretches (about two runs per s
 With `cpd_format = "runs"`, the simulation methods return `list(people, cpd)`:
 
 - `people`: the usual data frame, without the `cigarettes_per_day` column.
-- `cpd`: one row per run, with columns `person` (row number in `people`), `start_age`, `end_age` (inclusive) and `cpd_category`.
-
-CPD categories 1 to 6 stand for 3, 10, 20, 30, 40 and 60 cigarettes per day, the values the string formats report. `shg_expand_cpd_runs()` turns the runs into one row per person and age:
+- `cpd`: one row per run, with columns `person` (row number in `people`), `start_age`, `end_age` (inclusive) and `cpd_category` (the index). Its `"cpd_category_values"` attribute holds the cigarettes per day the simulation used for each category.
 
 ```r
 shg$cpd_format <- "runs"
 sim <- shg$runSimFromFixedValues(1000, 0, 0, 1950)
 head(sim$cpd)
 #>   person start_age end_age cpd_category
-long <- shg_expand_cpd_runs(sim)  # person, age, cpd_category, cigarettes_per_day
+sim$cpd$cigarettes_per_day <- shg_cpd_to_cigarettes(sim$cpd$cpd_category)
 ```
 
-`shg_join_cpd_runs()` joins the two tables into one data frame, for analysis or `write.csv()`. Everyone keeps their row; never smokers get `NA` in the CPD columns unless `keep_never_smokers = FALSE`:
+`shg_join_cpd_runs()` joins the two tables into one data frame, adding `cigarettes_per_day`, for analysis or `write.csv()`. Everyone keeps their row; never smokers get `NA` in the CPD columns unless `keep_never_smokers = FALSE`:
 
 ```r
 runs <- shg_join_cpd_runs(sim)            # one row per run, with the person's columns

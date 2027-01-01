@@ -7,7 +7,8 @@
 shg_join_cpd_runs(
   x,
   shape = c("runs", "years", "sparse"),
-  keep_never_smokers = TRUE
+  keep_never_smokers = TRUE,
+  values = NULL
 )
 }
 \arguments{
@@ -29,6 +30,10 @@ age, \code{""} for never smokers.}
 \item{keep_never_smokers}{For \code{"runs"} and \code{"years"}: if \code{TRUE}
 (default), people with no CPD runs get one row with \code{NA} in the CPD columns, so
 everyone appears. If \code{FALSE}, they are left out. Ignored for \code{"sparse"}.}
+
+\item{values}{Cigarettes per day for each CPD category (see
+\code{\link{shg_cpd_to_cigarettes}}). By default, the values the simulation used,
+stored with \code{x$cpd}; 3, 10, 20, 30, 40, 60 if they are missing.}
 }
 \value{
 A \code{data.frame}. For \code{"runs"} and \code{"years"}, the first column is
@@ -40,8 +45,9 @@ same run.
 }
 \description{
 With \code{cpd_format = "runs"}, simulations return \code{list(people, cpd)}: person
-results and CPD runs in two data frames. This helper puts them back together in one
-data frame, ready to analyse or write with \code{write.csv()}.
+results and CPD runs (category indexes) in two data frames. This helper puts them back
+together in one data frame with cigarettes per day, ready to analyse or write with
+\code{write.csv()}.
 }
 \examples{
 shg <- new(SHGInterface)
@@ -53,7 +59,4 @@ head(shg_join_cpd_runs(sim, "years", keep_never_smokers = FALSE))
 \donttest{
 write.csv(shg_join_cpd_runs(sim), file.path(tempdir(), "histories.csv"), row.names = FALSE)
 }
-}
-\seealso{
-\code{\link{shg_expand_cpd_runs}} for the CPD runs alone, one row per age.
 }

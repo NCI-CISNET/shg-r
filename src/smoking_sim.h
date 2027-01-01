@@ -210,6 +210,7 @@ class Smoking_Simulator {
       SmokingIntensity gwPersonsSmkIntensity; // The smoking intesity group for the person (smokers only)
       double *gdPersonsCPDbyAge;   // Cigarettes smoked per day by age (points to gdPersonsCPDbyAgeStorage)
       double gdPersonsCPDbyAgeStorage[100];  // Pre-allocated storage for CPD (max 100 years)
+      int giPersonsCpdCatByAge[100];  // CPD category (1..number of categories) by smoking age
       double gdPersonsAvgCPD;      // Average num of Cigarettes smoked per day (used for COD in former smokers)
 
       // Offset values for Probability Arrays
@@ -311,6 +312,10 @@ class Smoking_Simulator {
       // from the smoking years; both at the person's age. gbLegacyMortalityLookup restores the
       // pre-6.9.0 lookup, CS_CAT1 at age + 1 for every smoker, to reproduce earlier results.
       bool gbLegacyMortalityLookup = false;
+      // Cigarettes per day for each CPD category (1..K), used only for the average CPD in the
+      // former-smoker Burns formula. Empty: 3, 10, 20, 30, 40, 60 when there are 6 categories.
+      std::vector<double> gdCpdCategoryValues;
+      double CpdCategoryValue(long lGroup) const;
       int giMortColByAge[100];               // column for each smoking age (initiation + m)
       int giNumMortColAges = 0;
       int giFormerMortCol = COL_Current_Q1;  // column for the former-smoker blend
@@ -429,6 +434,8 @@ class Smoking_Simulator {
       short GetPersonsAgeAtDeath() {return gwPersonsAgeAtDeath;}
       SmokingIntensity GetPersonsSmkIntensity() {return gwPersonsSmkIntensity;}
       double* GetPersonsCPDbyAge() {return gdPersonsCPDbyAge;}
+      // CPD category (1-based) at smoking age gwPersonsInitAge + m; this is what is output.
+      const int* GetPersonsCpdCategoryByAge() const {return giPersonsCpdCatByAge;}
       double GetPersonsAvgCPD() {return gdPersonsAvgCPD;}
       void resetRNGStrategy(){
          gpRngStrategy->resetStrategy();

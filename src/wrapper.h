@@ -120,6 +120,9 @@ public:
     bool legacy_rng_streams = false;
     // true = pre-6.9.0 smoker mortality lookup (CS_CAT1 at age + 1 for every smoker).
     bool legacy_mortality_lookup = false;
+    // Cigarettes per day for each CPD category, used only by the former-smoker Burns formula.
+    // Empty = 3, 10, 20, 30, 40, 60 (requires 6 categories in the CPD file).
+    vector<double> cpd_category_values;
     string cpd_format = "sparse"; // "none", "sparse" (default), "legacy" (age (value) pairs), "runs" (category runs)
     string output_file = "";      // Empty = return DataFrame; set path = write to disk like CLI
     
@@ -160,6 +163,9 @@ public:
 
     bool get_legacy_mortality_lookup() {return legacy_mortality_lookup;};
     void set_legacy_mortality_lookup(bool v) {legacy_mortality_lookup = v;};
+
+    Rcpp::NumericVector get_cpd_category_values();
+    void set_cpd_category_values(Rcpp::NumericVector values);
 
     string get_cpd_format() {return cpd_format;};
     void set_cpd_format(string format);

@@ -29,7 +29,7 @@ icdf_summaries <- function(res) {
   ever <- p$smoking_initiation_age != -999
   quit <- ever & p$smoking_cessation_age != -999
   died <- p$age_at_death != -999
-  long <- shg_expand_cpd_runs(res)
+  long <- shg_join_cpd_runs(res, "years", keep_never_smokers = FALSE)
   list(
     ever = as.numeric(ever),
     init_age = p$smoking_initiation_age[ever],

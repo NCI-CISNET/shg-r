@@ -71,20 +71,6 @@ using namespace std;
 
 namespace {
 
-// CPD category (1..6) for the engine's per-year CPD value (the category means 3, 10, 20, 30,
-// 40, 60; see cpd_lookup in smoking_sim.cpp). NA for any other value.
-inline int wrapper_cpd_category(double cpd) {
-   switch (static_cast<int>(cpd)) {
-      case 3: return 1;
-      case 10: return 2;
-      case 20: return 3;
-      case 30: return 4;
-      case 40: return 5;
-      case 60: return 6;
-      default: return NA_INTEGER;
-   }
-}
-
 // Fast integer to string conversion (10-20x faster than std::to_string)
 // Writes digits forward to avoid reverse, returns pointer past end
 inline char* wrapper_fast_itoa(int val, char* buf) {
@@ -115,6 +101,14 @@ inline char* wrapper_fast_itoa(int val, char* buf) {
       std::reverse(start, buf);
    }
    return buf;
+}
+
+// Cigarettes per day as text: whole numbers as integers ("20"), others with up to 6
+// significant digits ("12.5").
+inline char* wrapper_cpd_value(double v, char* buf) {
+   if (v >= 0 && v < 1e9 && v == static_cast<double>(static_cast<int>(v)))
+      return wrapper_fast_itoa(static_cast<int>(v), buf);
+   return buf + snprintf(buf, 32, "%g", v);
 }
 
 }  // namespace
@@ -153,6 +147,7 @@ inline void append_int(std::string& s, int val) {
 //' @field mt_seeds Set or get MersenneTwister seeds. Must be a numeric vector of exactly 4 values (one for each stream: initiation, cessation, life table, individual). If not set, default seeds are used. Only used when rng_strategy is "MersenneTwister".
 //' @field legacy_rng_streams Logical, RngStream only: setting TRUE with any other rng_strategy is an error, and switching rng_strategy away from 'RngStream' resets it to FALSE. The other strategies have a fixed stream layout: Xoshiro256 always uses per-person streams (common random numbers) and MersenneTwister always uses shared streams. FALSE (default): each person draws from their own MRG32k3a substreams (common random numbers), so results do not depend on segment or thread count and a scenario change leaves unaffected people's draws unchanged. TRUE: the pre-7.1 shared per-segment streams with oversampling, which reproduce results from SmokingHistoryGenerator 7.0.0 and earlier (RngStream configs with config_version 1.0 load with TRUE).
 //' @field legacy_mortality_lookup Logical. FALSE (default): each year a current smoker's mortality comes from the mortality-file column of their CPD category that year, and a former smoker's Burns excess-risk blend uses the column of their category in the last year they smoked (so risk continues from the smoking years), both at the person's age. TRUE: the lookup of engine 6.8.0 and earlier, which used CS_CAT1 one year of age too late for every smoker, to reproduce earlier results (configs with config_version 1.0 or 1.1 load with TRUE).
+//' @field cpd_category_values Numeric vector: cigarettes per day for each CPD category (1, 2, ...) in the CPD file. Used by the former-smoker (Burns excess-risk) mortality formula, which needs a person's average cigarettes per day, and to report cigarettes per day in the 'sparse' and 'legacy' formats and in file output ('runs' reports category indexes; see shg_cpd_to_cigarettes()). Empty (default): 3, 10, 20, 30, 40, 60, which requires a CPD file with 6 categories; with any other number of categories a run stops with an error until one value per category is set.
 //' @field rngstream_seed Set or get RngStream seed. Must be a numeric vector of exactly 6 values (a single seed vector that generates 4 substreams, one for each stream: initiation, cessation, life table, individual). If not set, default seed is used. Only used when rng_strategy is "RngStream".
 //' @field xoshiro_seed Set or get the Xoshiro256 seed: a single whole number in [0, 2^53) (default 12345). Only used when rng_strategy is "Xoshiro256". Person k's four streams (initiation, cessation, life table, individual) start from consecutive outputs of a SplitMix64 sequence keyed by this seed, so every stream starts from a different 256-bit state and runs are identical for any segment or thread count. Unlike RngStream substreams, the streams are not proven non-overlapping; with a period of 2^256 and a few hundred draws per stream, the chance of any overlap is negligible (below 1e-50 even for 10 billion people).
 
@@ -184,18 +179,31 @@ static bool appendInputFileStamp(const string& path, string& key) {
    return true;
 }
 
-// The smoker mortality lookup needs a CS column for every CPD category the engine can draw
-// (at most 6, the categories with CPD values). Checked before simulating, on the R thread:
-// errors thrown inside worker threads cannot be reported.
-static void checkMortalityColumns(SmokingSimulatorSharedData* pSharedData, bool legacyLookup) {
-   if (legacyLookup) return;
-   const long csColumns = pSharedData->glMortTabAgeOffset - 1;
-   const long needed = std::min<long>(pSharedData->gwNumSmokingGrps, 6);
-   if (csColumns >= needed) return;
+// Checks that need the loaded tables, done before simulating on the R thread (errors thrown
+// inside worker threads cannot be reported):
+//  - cpd_category_values: one value per CPD category, or empty with the default 6 categories;
+//  - the smoker mortality lookup needs a CS column for every CPD category.
+static void checkCpdInputs(SmokingSimulatorSharedData* pSharedData, bool legacyLookup,
+                           const vector<double>& cpdValues) {
+   const long nCategories = pSharedData->gwNumSmokingGrps;
+   std::string err;
+   if (!cpdValues.empty() && (long)cpdValues.size() != nCategories) {
+      err = "cpd_category_values has " + std::to_string(cpdValues.size()) + " values, but the CPD file has " +
+            std::to_string(nCategories) + " categories.";
+   } else if (cpdValues.empty() && nCategories != 6) {
+      err = "The CPD file has " + std::to_string(nCategories) + " categories. Set cpd_category_values to the "
+            "cigarettes per day of each category (used by the former-smoker mortality formula and the "
+            "cigarettes per day output); the default "
+            "3, 10, 20, 30, 40, 60 only applies to 6 categories.";
+   } else if (!legacyLookup && pSharedData->glMortTabAgeOffset - 1 < nCategories) {
+      const long csColumns = pSharedData->glMortTabAgeOffset - 1;
+      err = "The mortality file has " + std::to_string(csColumns) + " current-smoker column(s), but the CPD file has " +
+            std::to_string(nCategories) + " categories, so it needs CS_CAT1 to CS_CAT" + std::to_string(nCategories) +
+            ". Use a mortality file with one CS column per CPD category, or legacy_mortality_lookup = TRUE.";
+   }
+   if (err.empty()) return;
    pSharedData->release();
-   Rcpp::stop("The mortality file has " + std::to_string(csColumns) + " current-smoker column(s), but the CPD file has " +
-              std::to_string(needed) + " categories, so it needs CS_CAT1 to CS_CAT" + std::to_string(needed) +
-              ". Use a mortality file with one CS column per CPD category, or legacy_mortality_lookup = TRUE.");
+   Rcpp::stop(err);
 }
 
 SmokingSimulatorSharedData* SHGInterface::acquireSharedData() {
@@ -250,6 +258,7 @@ void SHGInterface::reset_to_factory_defaults() {
    rng_strategy = "RngStream";
    legacy_rng_streams = false;
    legacy_mortality_lookup = false;
+   cpd_category_values.clear();
    cpd_format = "sparse";
    output_file.clear();
    mt_seeds.clear();
@@ -389,6 +398,20 @@ void SHGInterface::set_num_threads(int n) {
    }
    
    num_threads = n;
+}
+
+Rcpp::NumericVector SHGInterface::get_cpd_category_values() {
+   return Rcpp::NumericVector(cpd_category_values.begin(), cpd_category_values.end());
+}
+
+void SHGInterface::set_cpd_category_values(Rcpp::NumericVector values) {
+   vector<double> v;
+   for (R_xlen_t i = 0; i < values.size(); i++) {
+      if (!R_FINITE(values[i]) || values[i] < 0)
+         Rcpp::stop("cpd_category_values must be non-negative numbers (cigarettes per day for each CPD category).");
+      v.push_back(values[i]);
+   }
+   cpd_category_values = v;
 }
 
 void SHGInterface::set_cpd_format(string format) {
@@ -790,7 +813,7 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
    // Create shared data once for all segments (major performance optimization)
    SmokingSimulatorSharedData* pSharedData = preloaded.release();
    if (!pSharedData) pSharedData = acquireSharedData();
-   checkMortalityColumns(pSharedData, legacy_mortality_lookup);
+   checkCpdInputs(pSharedData, legacy_mortality_lookup, cpd_category_values);
 
    // Store data shape info for later access via get_data_shape()
    last_num_races = pSharedData->gwNumRaceValues;
@@ -1030,6 +1053,9 @@ Rcpp::RObject SHGInterface::runSimFromDataFrame(Rcpp::DataFrame dfPopulation,
          Rcpp::Named("start_age") = startAge,
          Rcpp::Named("end_age") = endAge,
          Rcpp::Named("cpd_category") = category);
+      // Cigarettes per day for each category, for shg_join_cpd_runs() / shg_cpd_to_cigarettes().
+      cpd.attr("cpd_category_values") = cpd_category_values.empty()
+         ? Rcpp::NumericVector::create(3, 10, 20, 30, 40, 60) : get_cpd_category_values();
       Rcpp::List out = Rcpp::List::create(Rcpp::Named("people") = df, Rcpp::Named("cpd") = cpd);
       return finalizeSimOutput(out, attach_run_info, original_cfg);
    }
@@ -1100,7 +1126,7 @@ Rcpp::RObject SHGInterface::runSimFromFixedValues(int repeat,
    }
 
    SmokingSimulatorSharedData* pSharedData = acquireSharedData();
-   checkMortalityColumns(pSharedData, legacy_mortality_lookup);
+   checkCpdInputs(pSharedData, legacy_mortality_lookup, cpd_category_values);
 
    const int availableRaces = static_cast<int>(pSharedData->gwNumRaceValues);
    const int availableSexes = static_cast<int>(pSharedData->gwNumSexValues);
@@ -1226,6 +1252,7 @@ bool SHGInterface::isValidDataFrame(Rcpp::DataFrame& dfPopulation) {
 RNG_Strategy* SHGInterface::setupRNGStrategy(Smoking_Simulator* qSimulator, int segmentNumber) {
    // Throws std::runtime_error (not Rcpp::stop): this runs inside std::async workers.
    qSimulator->gbLegacyMortalityLookup = legacy_mortality_lookup;
+   qSimulator->gdCpdCategoryValues = cpd_category_values;
    if (rng_strategy == "MersenneTwister") {
       qSimulator->gbSkipOversampling = false;  // MT: keep oversampling for backwards compatibility
       qSimulator->gbPerPersonRng = false;
@@ -1340,7 +1367,7 @@ void SHGInterface::runSimSegment(int repeat,
 
       if (cpdRuns && sPersonsInitAge != -999) {
          // Same ages as the string formats: initiation to cessation (or the cutoff year), < 100.
-         const double* cpdByAge = qSimulator->GetPersonsCPDbyAge();
+         const int* catByAge = qSimulator->GetPersonsCpdCategoryByAge();
          const int years = (sPersonsCessAge == -999)
             ? wSIM_CUTOFF_YEAR - (wDateBirths[k] + sPersonsInitAge) + 1
             : sPersonsCessAge - sPersonsInitAge + 1;
@@ -1348,7 +1375,7 @@ void SHGInterface::runSimSegment(int repeat,
          for (int i = 0; i < years; i++) {
             const int age = i + sPersonsInitAge;
             if (age >= 100) break;
-            const int cat = wrapper_cpd_category(cpdByAge[i]);
+            const int cat = catByAge[i];
             if (runStart < 0 || cat != runCat) {
                if (runStart >= 0) {
                   cpdRuns->person.push_back(k + 1);
@@ -1368,9 +1395,9 @@ void SHGInterface::runSimSegment(int repeat,
             cpdRuns->category.push_back(runCat);
          }
       }
-      // String formats only (sparse / legacy)
+      // String formats only (sparse / legacy): cigarettes per day, from cpd_category_values
       if (needCpd && sPersonsInitAge != -999) {
-         double* dPersonsCPDbyAge = qSimulator->GetPersonsCPDbyAge();
+         const double* cpdByAge = qSimulator->GetPersonsCPDbyAge();
          if (sPersonsCessAge == -999)
             wYearsAsSmoker = wSIM_CUTOFF_YEAR - (wDateBirths[k] + sPersonsInitAge) + 1;
          else
@@ -1383,19 +1410,19 @@ void SHGInterface::runSimSegment(int repeat,
          for (int i = 0; i < wYearsAsSmoker; i++) {
             int age = i + sPersonsInitAge;
             if (age < 100) {
-               int cpdVal = (int)dPersonsCPDbyAge[i];
+               const double cpdVal = cpdByAge[i];
                if (ptr != cpdBuf) {
                   *ptr++ = ',';
                   *ptr++ = ' ';
                }
                if (useSparse) {
-                  ptr = wrapper_fast_itoa(cpdVal, ptr);
+                  ptr = wrapper_cpd_value(cpdVal, ptr);
                } else {
                   // Full format: "age (cpd)"
                   ptr = wrapper_fast_itoa(age, ptr);
                   *ptr++ = ' ';
                   *ptr++ = '(';
-                  ptr = wrapper_fast_itoa(cpdVal, ptr);
+                  ptr = wrapper_cpd_value(cpdVal, ptr);
                   *ptr++ = ')';
                }
             }
@@ -1580,6 +1607,7 @@ Rcpp::List SHGInterface::buildConfig(bool debug, bool use_effective_runtime, boo
   config["rng_strategy"] = rng_strategy;
   config["legacy_rng_streams"] = legacy_rng_streams;
   config["legacy_mortality_lookup"] = legacy_mortality_lookup;
+  if (!cpd_category_values.empty()) config["cpd_category_values"] = get_cpd_category_values();
   const bool use_effective = use_effective_runtime && has_effective_runtime_config_;
   config["number_of_segments"] = use_effective ? last_effective_number_of_segments_ : number_of_segments;
   // Reproducibility export (getReproConfig): omit num_threads — outcomes must not depend on
@@ -1838,6 +1866,9 @@ void SHGInterface::useConfig(Rcpp::List config) {
    } else if (pre_crn_config && rng_strategy == "RngStream") {
       set_legacy_rng_streams(true);
    }
+   if (config.containsElementNamed("cpd_category_values")) {
+      set_cpd_category_values(Rcpp::as<Rcpp::NumericVector>(config["cpd_category_values"]));
+   }
    if (config.containsElementNamed("legacy_mortality_lookup")) {
       set_legacy_mortality_lookup(Rcpp::as<bool>(config["legacy_mortality_lookup"]));
    } else {
@@ -1979,7 +2010,7 @@ void SHGInterface::useConfig(Rcpp::List config) {
   
   // Warn about unknown fields (but allow for future compatibility)
    std::vector<std::string> known_fields = {
-    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "number_of_segments", "num_threads", "run_multi_threaded",
+    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "cpd_category_values", "number_of_segments", "num_threads", "run_multi_threaded",
     "seeds", "input_data_folder", "output_file", "initiation_filename", "cessation_filename",
     "mortality_filename", "cpd_filename", "immediate_cessation_year",
     "cohort_year", "repeat", "race", "sex", "timestamp",
@@ -2058,7 +2089,8 @@ RCPP_MODULE(SmokingSimulator) {
        .property("rng_strategy", &SHGInterface::get_rng_strategy, &SHGInterface::set_rng_strategy, "'RngStream' for MRG32k3a (default), 'Xoshiro256' for xoshiro256++ (opt-in, faster), or 'MersenneTwister' for Mersenne Twister")
        .property("legacy_rng_streams", &SHGInterface::get_legacy_rng_streams, &SHGInterface::set_legacy_rng_streams, "RngStream only (TRUE is an error with other strategies). FALSE (default) = per-person substreams (common random numbers); TRUE = pre-7.1 shared streams for reproducing older results")
        .property("legacy_mortality_lookup", &SHGInterface::get_legacy_mortality_lookup, &SHGInterface::set_legacy_mortality_lookup, "FALSE (default) = each year's mortality column from the smoker's CPD category that year, at their age; TRUE = pre-6.9.0 lookup (CS_CAT1 at age + 1) for reproducing older results")
-       .property("cpd_format", &SHGInterface::get_cpd_format, &SHGInterface::set_cpd_format, "CPD output format: 'none' (fastest), 'sparse' (default, values only), 'legacy' (age (value) pairs for backwards compatibility), 'runs' (list(people, cpd) with one row per run of ages in one CPD category; fast and compact)")
+       .property("cpd_category_values", &SHGInterface::get_cpd_category_values, &SHGInterface::set_cpd_category_values, "Cigarettes per day for each CPD category, used by the former-smoker (Burns) mortality formula and the sparse, legacy and file outputs. Empty (default) = 3, 10, 20, 30, 40, 60, which requires 6 categories")
+       .property("cpd_format", &SHGInterface::get_cpd_format, &SHGInterface::set_cpd_format, "CPD output format: 'none' (fastest), 'sparse' (default, cigarettes per day only), 'legacy' (age (cigarettes per day) pairs), 'runs' (list(people, cpd) with one row per run of ages in one CPD category index; fastest with CPD)")
        .property("output_file", &SHGInterface::get_output_file, &SHGInterface::set_output_file, "Output file path. Empty = return DataFrame (default); set path = write CSV to disk like CLI")
        .property("input_data_folder", &SHGInterface::get_input_data_folder, &SHGInterface::set_input_data_folder, "Set or get the base folder for input data files. The individual file names are hardcoded for simplicity.")
        .property("immediate_cessation_year", &SHGInterface::get_immediate_cessation_year, &SHGInterface::set_immediate_cessation_year, "Set or get Immediate Cessation Year; If 0, no immediate cessation")

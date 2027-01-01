@@ -115,7 +115,8 @@
 #' @noRd
 .shg_repro_engine_for_digest <- function(repro) {
   keys <- c(
-    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "number_of_segments", "seeds",
+    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "cpd_category_values",
+    "number_of_segments", "seeds",
     "repeat", "race", "sex", "cohort_year", "immediate_cessation_year",
     "smok_params_source", "mort_params_source", "mort_params_type"
   )
@@ -685,7 +686,8 @@ shg_write_config_yaml <- function(config, path) {
 
 .shg_reorder_config_fields <- function(cfg) {
   preferred <- c(
-    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "individuals",
+    "config_version", "rng_strategy", "legacy_rng_streams", "legacy_mortality_lookup", "cpd_category_values",
+    "individuals",
     "race", "sex", "cohort_year", "immediate_cessation_year",
     "number_of_segments", "num_threads", "seeds",
     "params",
