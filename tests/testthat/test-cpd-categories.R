@@ -6,11 +6,12 @@
 
 # Bundled inputs with CPD categories 5 and 6 merged into one (5 categories). Mortality keeps
 # CS_CAT1..CS_CAT(mort_cs) columns.
-cat_test_inputs <- function(mort_cs = 6) {
+cat_test_inputs <- function(mort_cs = 5) {
   dir <- tempfile("shg-cat-")
   dir.create(dir)
   src <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
   file.copy(file.path(src, c("smok", "mort")), dir, recursive = TRUE)
+  unlink(file.path(dir, "smok", "metadata.yml")) # describes 6 categories
   cpd <- utils::read.csv(file.path(dir, "smok", "cpd.csv"))
   cpd$CAT5 <- cpd$CAT5 + cpd$CAT6
   cpd$CAT6 <- NULL
@@ -87,8 +88,8 @@ test_that("cpd_category_values validates, round-trips through configs and resets
   shg <- new(SHGInterface)
   expect_length(shg$cpd_category_values, 0)
   expect_null(shg$getConfig()$cpd_category_values)
-  expect_error(shg$cpd_category_values <- c(3, -1), "non-negative")
-  expect_error(shg$cpd_category_values <- c(3, NA), "non-negative")
+  expect_error(shg$cpd_category_values <- c(3, -1), "positive integers")
+  expect_error(shg$cpd_category_values <- c(3, NA), "positive integers")
   shg$cpd_category_values <- c(5, 15, 25)
   expect_equal(shg$getConfig()$cpd_category_values, c(5, 15, 25))
   copy <- new(SHGInterface)

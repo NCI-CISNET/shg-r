@@ -6,8 +6,6 @@
   runs
 }
 
-.shg_default_cpd_values <- c(3, 10, 20, 30, 40, 60)
-
 #' Cigarettes per day for CPD category indexes
 #'
 #' With \code{cpd_format = "runs"}, CPD is reported as category indexes (1, 2, ...): the
@@ -23,19 +21,21 @@
 #' @return A numeric vector the length of \code{category}: cigarettes per day for each
 #'   index.
 #' @examples
-#' shg_cpd_to_cigarettes(c(1, 3, 6))
+#' shg_cpd_to_cigarettes(c(1, 3, 6), values = c(3, 10, 20, 30, 40, 60))
 #' shg_cpd_to_cigarettes(c(1, 2, 5), values = c(5, 15, 25, 35, 50))
 #'
 #' shg <- new(SHGInterface)
 #' shg$input_data_folder <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
 #' shg$cpd_format <- "runs"
 #' sim <- shg$runSimFromFixedValues(200, 0, 0, 1950)
-#' sim$cpd$cigarettes_per_day <- shg_cpd_to_cigarettes(sim$cpd$cpd_category)
+#' sim$cpd$cigarettes_per_day <-
+#'   shg_cpd_to_cigarettes(sim$cpd$cpd_category, attr(sim$cpd, "cpd_category_values"))
 #' head(sim$cpd)
 #' @export
-shg_cpd_to_cigarettes <- function(category, values = c(3, 10, 20, 30, 40, 60)) {
-  if (!is.numeric(values) || !length(values) || anyNA(values))
-    stop("'values' must be cigarettes per day for each CPD category.", call. = FALSE)
+shg_cpd_to_cigarettes <- function(category, values) {
+  if (missing(values) || !length(values) || !all(vapply(values, .shg_is_cpd_value, logical(1))))
+    stop("'values' must give cigarettes per day (a positive integer) for each CPD category.",
+         call. = FALSE)
   bad <- !is.na(category) & (category < 1 | category > length(values) | category != round(category))
   if (any(bad))
     stop("CPD category ", category[bad][1], " has no value: 'values' has ", length(values),
@@ -68,7 +68,7 @@ shg_cpd_to_cigarettes <- function(category, values = c(3, 10, 20, 30, 40, 60)) {
 #'   everyone appears. If \code{FALSE}, they are left out. Ignored for \code{"sparse"}.
 #' @param values Cigarettes per day for each CPD category (see
 #'   \code{\link{shg_cpd_to_cigarettes}}). By default, the values the simulation used,
-#'   stored with \code{x$cpd}; 3, 10, 20, 30, 40, 60 if they are missing.
+#'   stored with \code{x$cpd}; required if they are missing there.
 #' @return A \code{data.frame}. For \code{"runs"} and \code{"years"}, the first column is
 #'   \code{person} (row number in \code{x$people}), followed by the columns of
 #'   \code{x$people} and the CPD columns described under \code{shape}; rows are ordered by
@@ -95,7 +95,8 @@ shg_join_cpd_runs <- function(x, shape = c("runs", "years", "sparse"), keep_neve
   people <- x[["people"]]
   runs <- .shg_check_cpd_runs(x[["cpd"]])
   if (is.null(values)) values <- attr(runs, "cpd_category_values")
-  if (is.null(values)) values <- .shg_default_cpd_values
+  if (is.null(values))
+    stop("Set 'values' to the cigarettes per day of each CPD category.", call. = FALSE)
   n <- nrow(people)
   if (length(runs$person) && (min(runs$person) < 1 || max(runs$person) > n))
     stop("'x$cpd$person' must be row numbers in 'x$people'.", call. = FALSE)

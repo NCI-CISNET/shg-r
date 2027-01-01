@@ -10,6 +10,8 @@ library(testthat)
 }
 
 .shg_copy_bundled_csvs <- function(src_root, dest_root, strip_race = FALSE) {
+  dir.create(file.path(dest_root, "smok"), recursive = TRUE, showWarnings = FALSE)
+  file.copy(file.path(src_root, "smok", "metadata.yml"), file.path(dest_root, "smok"))
   for (subdir in c("smok", "mort")) {
     dest_sub <- file.path(dest_root, subdir)
     dir.create(dest_sub, recursive = TRUE, showWarnings = FALSE)
@@ -82,6 +84,7 @@ test_that("race-optional CSV tables load and run (implicit race=0)", {
     file.path(src_root, "smok", "cpd.csv"),
     file.path(td, "smok", "cpd.csv")
   )
+  file.copy(file.path(src_root, "smok", "metadata.yml"), file.path(td, "smok"))
   .shg_strip_race_column(
     file.path(src_root, "mort", "acm.csv"),
     file.path(td, "mort", "acm.csv")

@@ -313,8 +313,19 @@ class Smoking_Simulator {
       // pre-6.9.0 lookup, CS_CAT1 at age + 1 for every smoker, to reproduce earlier results.
       bool gbLegacyMortalityLookup = false;
       // Cigarettes per day for each CPD category (1..K), used only for the average CPD in the
-      // former-smoker Burns formula. Empty: 3, 10, 20, 30, 40, 60 when there are 6 categories.
+      // former-smoker Burns formula. One per category; there are no default values.
       std::vector<double> gdCpdCategoryValues;
+      // Empty if the loaded tables agree: one CPD value and one mortality CS column per category.
+      std::string CpdInputProblem(const std::vector<double>& values) const {
+         const long n = gwNumSmokingGrps, cs = glMortTabAgeOffset - 1;
+         if ((long)values.size() != n)
+            return std::to_string(values.size()) + " cigarettes-per-day values were given, but the CPD file has " +
+                   std::to_string(n) + " categories. Set cpd_category_values or cpd_categories in metadata.yml.";
+         if (!gbLegacyMortalityLookup && cs != n)
+            return "The mortality file has " + std::to_string(cs) + " current-smoker columns, but the CPD file has " +
+                   std::to_string(n) + " categories.";
+         return "";
+      }
       double CpdCategoryValue(long lGroup) const;
       int giMortColByAge[100];               // column for each smoking age (initiation + m)
       int giNumMortColAges = 0;
@@ -482,7 +493,8 @@ class Smoking_Simulator {
 
 };
 // Implemented in main.cpp
-int RunWebVersion(const char *sInputFileName);
+// cpdValues: cigarettes per day for each CPD category; one per category is required.
+int RunWebVersion(const char *sInputFileName, const std::vector<double>& cpdValues);
 char* AssignFilename(const char* sDirectory, const char * sFilename);
 
 void WriteToFile(FILE* stream, const char*format, ...);

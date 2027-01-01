@@ -48,7 +48,8 @@ for (f in c("acm.csv", "ocm-excl-lung-cancer.csv")) {
     file.copy(src, file.path(mort_stage, "params", f))
 }
 
-writeLines("domain: smoking\nrelease_key: usa-national@smok-NHIS-2018\n",
+writeLines(c("domain: smoking", "release_key: usa-national@smok-NHIS-2018",
+             readLines(file.path(pkg_root, "inst", "extdata", "2018", "smok", "metadata.yml"))),
            file.path(smok_stage, "metadata.yml"))
 writeLines("domain: mortality\nrelease_key: usa-national@mort-v1.0.0\nversion: 1.0.0\n",
            file.path(mort_stage, "metadata.yml"))

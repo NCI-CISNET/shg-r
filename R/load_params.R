@@ -19,7 +19,8 @@
 #' `SHGInterface` instance.
 #'
 #' Each zip uses the **shg-params** release layout (`params/` CSVs plus
-#' `metadata.yml`). The simulator expects `smok/*.csv` and `mort/*.csv`
+#' `metadata.yml`; the smoking `metadata.yml` should give each CPD category's
+#' value in a `cpd_categories` block). The simulator expects `smok/*.csv` and `mort/*.csv`
 #' under one folder; this function materializes that tree from the two zips.
 #'
 #' @param shg An `SHGInterface` instance.
@@ -402,6 +403,10 @@ clear_params_cache <- shg_clear_params_cache
   for (f in c("initiation.csv", "cessation.csv", "cpd.csv")) {
     .shg_copy_or_link(file.path(smok_root, "params", f), file.path(smk_out, f))
   }
+  # metadata.yml carries the CPD category values (see R/cpd_values.R)
+  meta <- file.path(smok_root, "metadata.yml")
+  if (file.exists(meta))
+    .shg_copy_or_link(meta, file.path(smk_out, "metadata.yml"))
   for (f in c("acm.csv", "ocm-excl-lung-cancer.csv")) {
     src <- file.path(mort_root, "params", f)
     if (file.exists(src))
@@ -412,7 +417,9 @@ clear_params_cache <- shg_clear_params_cache
 
 .shg_ensure_combined_params_cache <- function(smok_src, mort_src, mort_params_type) {
   combined <- .shg_params_combined_cache_path(smok_src, mort_src)
-  if (.shg_merged_cache_intact(combined, mort_params_type))
+  # A tree merged by an earlier version has no smoking metadata.yml: merge it again
+  if (.shg_merged_cache_intact(combined, mort_params_type) &&
+        file.exists(file.path(combined, "smok", "metadata.yml")))
     return(combined)
 
   smok_cache <- .shg_params_cache_path(smok_src)

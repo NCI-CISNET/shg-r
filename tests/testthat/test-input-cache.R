@@ -12,7 +12,7 @@ test_that("cached tables give the same results and follow changes to the input f
   dir.create(file.path(dir, "smok"), recursive = TRUE)
   dir.create(file.path(dir, "mort"))
   for (f in c("smok/initiation.csv", "smok/cessation.csv", "smok/cpd.csv",
-              "mort/acm.csv", "mort/ocm-excl-lung-cancer.csv")) {
+              "smok/metadata.yml", "mort/acm.csv", "mort/ocm-excl-lung-cancer.csv")) {
     file.copy(file.path(src, f), file.path(dir, f))
   }
   on.exit(unlink(dirname(dir), recursive = TRUE), add = TRUE)

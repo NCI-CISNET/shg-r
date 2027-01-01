@@ -94,11 +94,11 @@ test_that("runs work with attach_run_info", {
 })
 
 test_that("shg_cpd_to_cigarettes maps category indexes to cigarettes per day", {
-  expect_equal(shg_cpd_to_cigarettes(c(1, 2, 3, 4, 5, 6, NA)), c(3, 10, 20, 30, 40, 60, NA))
-  expect_equal(shg_cpd_to_cigarettes(c(2, 1), values = c(5, 12.5)), c(12.5, 5))
-  expect_length(shg_cpd_to_cigarettes(integer()), 0)
-  expect_error(shg_cpd_to_cigarettes(7), "CPD category 7 has no value")
-  expect_error(shg_cpd_to_cigarettes(0), "has no value")
+  expect_equal(shg_cpd_to_cigarettes(c(1, 2, 3, 4, 5, 6, NA), c(3, 10, 20, 30, 40, 60)), c(3, 10, 20, 30, 40, 60, NA))
+  expect_equal(shg_cpd_to_cigarettes(c(2, 1), values = c(5, 12)), c(12, 5))
+  expect_length(shg_cpd_to_cigarettes(integer(), c(3, 10, 20, 30, 40, 60)), 0)
+  expect_error(shg_cpd_to_cigarettes(7, c(3, 10, 20, 30, 40, 60)), "CPD category 7 has no value")
+  expect_error(shg_cpd_to_cigarettes(0, c(3, 10, 20, 30, 40, 60)), "has no value")
   expect_error(shg_cpd_to_cigarettes(1, values = character()), "cigarettes per day")
 })
 
@@ -106,15 +106,15 @@ test_that("runs carry the cigarettes per day the simulation used", {
   shg <- runs_shg("RngStream", "runs", threads = 2)
   res <- quiet_run(shg, 500, 1950)
   expect_equal(attr(res$cpd, "cpd_category_values"), c(3, 10, 20, 30, 40, 60))
-  shg$cpd_category_values <- c(2, 12.5, 22, 32, 45, 70)
+  shg$cpd_category_values <- c(2, 12, 22, 32, 45, 70)
   res <- quiet_run(shg, 500, 1950)
-  expect_equal(attr(res$cpd, "cpd_category_values"), c(2, 12.5, 22, 32, 45, 70))
+  expect_equal(attr(res$cpd, "cpd_category_values"), c(2, 12, 22, 32, 45, 70))
   shg$cpd_format <- "sparse"
   sparse <- quiet_run(shg, 500, 1950)
-  expect_true(any(grepl("12.5", sparse$cigarettes_per_day, fixed = TRUE)))
+  expect_true(any(grepl("45", sparse$cigarettes_per_day, fixed = TRUE)))
   expect_identical(shg_join_cpd_runs(res, "sparse"), sparse)
   j <- shg_join_cpd_runs(res, "years", keep_never_smokers = FALSE)
-  expect_equal(j$cigarettes_per_day, c(2, 12.5, 22, 32, 45, 70)[j$cpd_category])
+  expect_equal(j$cigarettes_per_day, c(2, 12, 22, 32, 45, 70)[j$cpd_category])
   expect_equal(shg_join_cpd_runs(res, "years", values = 1:6)$cigarettes_per_day,
                shg_join_cpd_runs(res, "years")$cpd_category)
 })
@@ -132,6 +132,8 @@ test_that("shg_join_cpd_runs joins runs to people", {
                      end_age = c(20, 19, 17), cpd_category = c(6, 1, 3))
   x <- list(people = people, cpd = runs)
 
+  expect_error(shg_join_cpd_runs(x), "'values'")
+  attr(x$cpd, "cpd_category_values") <- c(3, 10, 20, 30, 40, 60)
   j <- shg_join_cpd_runs(x)
   expect_named(j, c("person", "sex", "birth_cohort", "start_age", "end_age",
                     "cpd_category", "cigarettes_per_day"))
@@ -151,6 +153,7 @@ test_that("shg_join_cpd_runs joins runs to people", {
   expect_equal(s$cigarettes_per_day, c("20, 20, 20, 3, 3", "", "60"))
   expect_equal(s[names(people)], people)
 
+  attr(runs, "cpd_category_values") <- c(3, 10, 20, 30, 40, 60)
   none <- list(people = people, cpd = runs[0, ])
   expect_equal(shg_join_cpd_runs(none)$person, 1:3)
   expect_equal(nrow(shg_join_cpd_runs(none, keep_never_smokers = FALSE)), 0)

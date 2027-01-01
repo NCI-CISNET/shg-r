@@ -4,9 +4,11 @@
 
 ### Any number of CPD categories
 
-- CPD files may have any number of categories (one per `CAT` column). The mortality file needs a `CS_CAT` column for each.
+- CPD files may have any number of categories (one per `CAT` column). The mortality file needs exactly one `CS_CAT` column for each.
 - Internally, CPD is now a category index (1, 2, ...). `cpd_format = "runs"` reports the index (`cpd_category`), as before. `"sparse"`, `"legacy"`, file output and legacy XML (`<CPD>`) still report cigarettes per day, unchanged.
-- New `cpd_category_values`: cigarettes per day for each category. It is used for the cigarettes per day output and by the former-smoker Burns formula (which needs a person's average CPD). The default, 3, 10, 20, 30, 40, 60, applies to 6 categories; with any other number a run stops with an error until it is set. Saved in configs when set.
+- New `cpd_category_values`: cigarettes per day for each category. It is used for the cigarettes per day output and by the former-smoker Burns formula (which needs a person's average CPD). Saved in configs when set.
+- The values can instead come from a `cpd_categories` block in the smoking parameter set's `metadata.yml`, which the bundled inputs now have. **There are no default values any more:** they must be positive integers, one per category, from one of these two places, or the run stops with an error. This includes `shg_cpd_to_cigarettes()`, whose `values` argument is now required, and replaying saved configs whose parameter set has no `cpd_categories`.
+- `LegacyRunWebVersion()` follows the same rules: it reads `metadata.yml` next to the `CPD_DATA` file unless `cpd_category_values` is set, and writes an error if the number of values or of mortality `CS_CAT` columns differs from the CPD file.
 - New `shg_cpd_to_cigarettes()` maps category indexes to cigarettes per day. A `"runs"` result stores the values the simulation used as the `"cpd_category_values"` attribute of its `cpd` data frame, and `shg_join_cpd_runs()` uses them for its `cigarettes_per_day` column.
 - Simulated results are unchanged (golden outputs identical).
 
@@ -25,7 +27,7 @@
   His yearly risk at 44 / 45 / 60 goes from 0.0040 / 0.0042 / 0.0088 to 0.0047 / 0.0054 / 0.0100.
 - **Effect** (bundled inputs, men born 1950, by average CPD): mean age at death +0.35 years for 3/day smokers, -0.7 for 10/day, -2.2 for 20/day, -3.2 for 30/day, -3.8 for 40/day and -4.4 for 60/day; never smokers unchanged.
 - `legacy_mortality_lookup = TRUE` restores the old lookup and reproduces earlier results exactly. Configs with `config_version` 1.0 or 1.1 load with `TRUE`; `getConfig()` now writes `config_version` 1.2 with the new field.
-- The number of smoking-status columns is read from the mortality file instead of being fixed at six. With the new lookup the file needs one `CS_CAT` column per CPD category; otherwise the run stops with an error before simulating.
+- The number of smoking-status columns is read from the mortality file instead of being fixed at six. With the new lookup the file needs exactly one `CS_CAT` column per CPD category; otherwise the run stops with an error before simulating.
 - `demo("smoker-mortality-columns")` shows the column each smoker gets and checks the rules by experiment. New tests fail if any column is ignored, read at the wrong age, or read for the wrong people.
 - Engine build id is now `6.9.0`.
 

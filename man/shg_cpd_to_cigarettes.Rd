@@ -4,7 +4,7 @@
 \alias{shg_cpd_to_cigarettes}
 \title{Cigarettes per day for CPD category indexes}
 \usage{
-shg_cpd_to_cigarettes(category, values = c(3, 10, 20, 30, 40, 60))
+shg_cpd_to_cigarettes(category, values)
 }
 \arguments{
 \item{category}{Integer vector of CPD category indexes (1, 2, ...). \code{NA} stays
@@ -25,13 +25,14 @@ columns of the CPD input file. This maps each index to cigarettes per day, the v
 the \code{"sparse"} and \code{"legacy"} formats and file output report.
 }
 \examples{
-shg_cpd_to_cigarettes(c(1, 3, 6))
+shg_cpd_to_cigarettes(c(1, 3, 6), values = c(3, 10, 20, 30, 40, 60))
 shg_cpd_to_cigarettes(c(1, 2, 5), values = c(5, 15, 25, 35, 50))
 
 shg <- new(SHGInterface)
 shg$input_data_folder <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
 shg$cpd_format <- "runs"
 sim <- shg$runSimFromFixedValues(200, 0, 0, 1950)
-sim$cpd$cigarettes_per_day <- shg_cpd_to_cigarettes(sim$cpd$cpd_category)
+sim$cpd$cigarettes_per_day <-
+  shg_cpd_to_cigarettes(sim$cpd$cpd_category, attr(sim$cpd, "cpd_category_values"))
 head(sim$cpd)
 }

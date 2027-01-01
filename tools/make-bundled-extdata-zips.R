@@ -55,7 +55,8 @@ zip_one(
   c(
     "domain: smoking",
     "release_key: bundled@smok-NHIS-2018-partial",
-    "note: CRAN-sized NHIS 2018 csv-partial cohorts (see inst/extdata/2018/smok/)"
+    "note: CRAN-sized NHIS 2018 csv-partial cohorts (see inst/extdata/2018/smok/)",
+    readLines(file.path(smok_csv, "metadata.yml"))
   )
 )
 
