@@ -186,9 +186,8 @@
   n_ever <- as.integer(sum(ever, na.rm = TRUE))
 
   cpd_mode <- NA_integer_
-  cpd_col <- intersect(c("cpd_category", "cigarettes_per_day"), names(df))
-  if (length(cpd_col) && n_ever > 0L) {
-    cpd_mode <- .shg_mode_int_most_common(df[[cpd_col[1]]][ever])
+  if ("cigarettes_per_day" %in% names(df) && n_ever > 0L) {
+    cpd_mode <- .shg_mode_int_most_common(df$cigarettes_per_day[ever])
   }
 
   out <- list(
@@ -759,7 +758,7 @@ shg_config_bundle <- function(shg) {
 #'   (see run bundles from \code{\link{shg_run}} with \code{attach_run_info = TRUE}).
 #'   Summary uses \code{never_smokers} / \code{ever_smokers} with \code{count} and
 #'   \code{fraction} (YAML reserves bare \code{n}); \code{ever_smokers$cpd_mode} is the
-#'   most common CPD category among ever smokers. Mean/sd blocks use \code{n_obs}
+#'   most common rounded CPD among ever smokers. Mean/sd blocks use \code{n_obs}
 #'   (finite values excluding \code{-999}). Initiation and cessation means are among
 #'   ever smokers only; \code{age_at_death$ever_smokers} holds death-age stats (not the
 #'   same list as top-level \code{ever_smokers}). \code{age_at_death} subgroup

@@ -971,7 +971,8 @@ const Smoking_Simulator::NeverMortRow& Smoking_Simulator::GetNeverMortRow(long l
    return gNeverMortRows.emplace(lMortalityOffset, std::move(row)).first->second;
 }
 
-// Cigarettes per day for CPD group lGroup (0-based), for the Burns formula's average CPD.
+// Cigarettes per day for CPD group lGroup (0-based): the Burns formula's average CPD and the
+// cigarettes per day written by the sparse, legacy and file outputs.
 double Smoking_Simulator::CpdCategoryValue(long lGroup) const {
    static const double kDefaultCpd[6] = {3.0, 10.0, 20.0, 30.0, 40.0, 60.0};
    if (!gdCpdCategoryValues.empty()) {
@@ -979,8 +980,8 @@ double Smoking_Simulator::CpdCategoryValue(long lGroup) const {
    } else if (gwNumSmokingGrps == 6) {
       return kDefaultCpd[lGroup];
    }
-   throw SimException("Error", "CPD category values are needed for the former-smoker formula: set one cigarettes-per-day "
-                               "value per CPD category (cpd_category_values).");
+   throw SimException("Error", "Cigarettes per day are needed for each CPD category: set one value per "
+                               "CPD category (cpd_category_values).");
 }
 
 // Mortality columns for this smoker, from their CPD by age (set by CalcCigarettesPerDaySwitch):
@@ -2857,11 +2858,11 @@ void Smoking_Simulator::WriteAsText(FILE *pOutStream) {
       else
          wYearsAsSmoker = (gwPersonsCessAge - gwPersonsInitAge) + 1;
 
-      WriteToFile(pOutStream, " Age        CPD category\n");
+      WriteToFile(pOutStream, " Age        Cigarettes per day\n");
 
       for (i=0; i<wYearsAsSmoker; i++) {
          if (i + gwPersonsInitAge < 100) {
-            WriteToFile(pOutStream, " %d         %d\n", (i+gwPersonsInitAge), giPersonsCpdCatByAge[i]);
+            WriteToFile(pOutStream, " %d         %f\n", (i+gwPersonsInitAge), gdPersonsCPDbyAge[i]);
          }
       }
    }
@@ -2970,7 +2971,7 @@ void  Smoking_Simulator::WriteAsXML(FILE *pOutStream) {
          if (i + gwPersonsInitAge < 100) {
             WriteToFile(pOutStream, "<AGE_CPD>\n");
             WriteToFile(pOutStream, "<AGE>\n%d\n</AGE>\n", (i+gwPersonsInitAge));
-            WriteToFile(pOutStream, "<CPD>\n%d\n</CPD>\n", giPersonsCpdCatByAge[i]);
+            WriteToFile(pOutStream, "<CPD>\n%f\n</CPD>\n", gdPersonsCPDbyAge[i]);
             WriteToFile(pOutStream, "</AGE_CPD>\n");
          }
       }
@@ -3007,7 +3008,7 @@ void Smoking_Simulator::WriteAsData(FILE *pOutStream) {
       for (short i = 0; i < wYearsAsSmoker; i++) {
          if (i + gwPersonsInitAge < 100) {
             ptr += fast_itoa(i + gwPersonsInitAge, ptr); *ptr++ = ';';
-            ptr += fast_itoa(giPersonsCpdCatByAge[i], ptr); *ptr++ = ';';
+            ptr += fast_dtoa2(gdPersonsCPDbyAge[i], ptr); *ptr++ = ';';
          }
       }
    }

@@ -2,15 +2,13 @@
 
 ## 7.2.0 (unreleased)
 
-### CPD output as category indexes (output format change)
+### Any number of CPD categories
 
-- Every CPD output now reports **category indexes** (1, 2, ...), the categories of the CPD input file, instead of cigarettes per day. What an index stands for is up to the user (with the bundled NHIS-2018 inputs, 1 to 6 are 3, 10, 20, 30, 40 and 60 cigarettes per day).
-  - `"sparse"` and `"legacy"`: the column is renamed from `cigarettes_per_day` to `cpd_category` and holds indexes (`"3, 3, 2"`, `"17 (3), 18 (3)"`). The rename makes scripts that read `cigarettes_per_day` fail loudly instead of silently using indexes as cigarettes.
-  - `shg_expand_cpd_runs()` and `shg_join_cpd_runs()` no longer add a `cigarettes_per_day` column; `"sparse"` joins use `cpd_category`.
-  - File output and legacy XML (`<CPD>`) write the index as an integer.
-- CPD files may have any number of categories. The mortality file needs a `CS_CAT` column for each.
-- New `cpd_category_values`: cigarettes per day for each category, used only by the former-smoker Burns formula (which needs a person's average CPD). The default, 3, 10, 20, 30, 40, 60, applies to 6 categories; with any other number a run stops with an error until it is set. Saved in configs when set.
-- Simulated results are unchanged: the stored golden outputs match once their CPD values are converted to indexes.
+- CPD files may have any number of categories (one per `CAT` column). The mortality file needs a `CS_CAT` column for each.
+- Internally, CPD is now a category index (1, 2, ...). `cpd_format = "runs"` reports the index (`cpd_category`), as before. `"sparse"`, `"legacy"`, file output and legacy XML (`<CPD>`) still report cigarettes per day, unchanged.
+- New `cpd_category_values`: cigarettes per day for each category. It is used for the cigarettes per day output and by the former-smoker Burns formula (which needs a person's average CPD). The default, 3, 10, 20, 30, 40, 60, applies to 6 categories; with any other number a run stops with an error until it is set. Saved in configs when set.
+- New `shg_cpd_to_cigarettes()` maps category indexes to cigarettes per day. A `"runs"` result stores the values the simulation used as the `"cpd_category_values"` attribute of its `cpd` data frame, and `shg_join_cpd_runs()` uses them for its `cigarettes_per_day` column.
+- Simulated results are unchanged (golden outputs identical).
 
 ### Smoker mortality now depends on how much each person smokes (results change)
 
@@ -41,9 +39,9 @@
 
 ### CPD runs output and faster simulations
 
-- New `cpd_format = "runs"` returns `list(people, cpd)`. `people` is the usual data frame without the CPD column. `cpd` has one row per run of consecutive ages in one CPD category (`person`, `start_age`, `end_age`, `cpd_category`). Smokers average about two runs each, so this is much smaller than one value per year. It is also nearly as fast as `cpd_format = "none"`, because worker threads build the runs and no R string is created per smoker. `shg_expand_cpd_runs()` expands the runs to one row per person and age. `"sparse"` stays the default.
+- New `cpd_format = "runs"` returns `list(people, cpd)`. `people` is the usual data frame without the CPD column. `cpd` has one row per run of consecutive ages in one CPD category (`person`, `start_age`, `end_age`, `cpd_category`). Smokers average about two runs each, so this is much smaller than one value per year. It is also nearly as fast as `cpd_format = "none"`, because worker threads build the runs and no R string is created per smoker. `"sparse"` stays the default.
 - New `shg_join_cpd_runs()` puts a `"runs"` result back into one data frame, ready to analyse or write to CSV: `shape = "runs"` (default; one row per run with the person's columns), `"years"` (one row per person and smoking age) or `"sparse"` (one row per person with the CPD string, identical to `cpd_format = "sparse"`). Never smokers get one row with `NA` CPD columns unless `keep_never_smokers = FALSE`.
-- `"sparse"` stays the default. The README and help pages now recommend `cpd_format = "runs"` with `shg_join_cpd_runs()` for large runs. Per 1M people at 10 threads, `"runs"` takes 0.05 s against 0.14 s for `"sparse"`, and 0.11 s including the join.
+- `"sparse"` stays the default. The README and help pages now recommend `cpd_format = "runs"` with `shg_join_cpd_runs()` for large runs. They also recommend `rng_strategy = "Xoshiro256"` for speed. Per 1M people at 10 threads, `"runs"` takes 0.047 s with `RngStream` and 0.039 s with `Xoshiro256`, against 0.143 s and 0.123 s for `"sparse"`; with the join, 0.113 s and 0.105 s.
 - Faster runs with identical output (all golden-output tests unchanged):
   - With per-person streams (`RngStream` by default, and `Xoshiro256`), CPD draws stop at the last age that is output instead of continuing to age 99. Later draws come from the person's own streams and were never used.
   - The per-person `RngStream` generator refills 8 draws at a time instead of 16, wasting fewer draws at the end of each person's streams.

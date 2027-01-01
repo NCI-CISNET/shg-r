@@ -24,13 +24,13 @@ NULL
 #' @return If \code{attach_run_info = FALSE}, a \code{data.frame} with one row per input
 #'   individual (same order) and columns \code{smoking_initiation_age} (\code{-999} =
 #'   never smoker), \code{smoking_cessation_age}, \code{age_at_death}, and
-#'   \code{cpd_category} (a string of CPD category indexes, one per smoking age; see the
+#'   \code{cigarettes_per_day} (a string with one value per smoking age; see the
 #'   \code{cpd_format} field of \code{\link{SHGInterface}}). Constant \code{race}, \code{sex}, or \code{birth_cohort}
 #'   are omitted when uniform. With \code{cpd_format = "none"} there is no CPD column; with
 #'   \code{cpd_format = "runs"} the result is instead \code{list(people, cpd)}: \code{people}
 #'   is that data frame without the CPD column, and \code{cpd} has one row per run of ages in
-#'   one CPD category (\code{person}, \code{start_age}, \code{end_age}, \code{cpd_category};
-#'   see \code{\link{shg_expand_cpd_runs}}). \code{"runs"} is about three times faster than
+#'   one CPD category (\code{person}, \code{start_age}, \code{end_age} and the category index
+#'   \code{cpd_category}; see \code{\link{shg_cpd_to_cigarettes}}). \code{"runs"} is about three times faster than
 #'   the default \code{"sparse"} for large runs; \code{\link{shg_join_cpd_runs}} joins its
 #'   two tables into one data frame. If \code{attach_run_info = TRUE}, the same four-component
 #'   bundle as \code{\link{shg_run}} (\code{results}, \code{original_config},
@@ -47,7 +47,7 @@ NULL
 #' @return If \code{attach_run_info = FALSE}, a \code{data.frame} of \code{repeat}
 #'   simulated individuals with columns \code{smoking_initiation_age} (\code{-999} =
 #'   never smoker), \code{smoking_cessation_age}, \code{age_at_death}, and
-#'   \code{cpd_category}. With \code{cpd_format = "runs"} the result is
+#'   \code{cigarettes_per_day}. With \code{cpd_format = "runs"} the result is
 #'   \code{list(people, cpd)}, as described for \code{\link{runSimFromDataFrame}}. If
 #'   \code{attach_run_info = TRUE}, the same four-component
 #'   bundle as \code{\link{shg_run}}; see that help page for definitions.

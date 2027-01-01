@@ -6,67 +6,75 @@
   runs
 }
 
-#' Expand CPD runs to one row per person-year
+.shg_default_cpd_values <- c(3, 10, 20, 30, 40, 60)
+
+#' Cigarettes per day for CPD category indexes
 #'
-#' With \code{cpd_format = "runs"}, simulations return \code{list(people, cpd)}. In
-#' \code{cpd}, each row is a run: consecutive ages one person spent in one CPD
-#' category. This helper expands the runs into one row per person and age.
+#' With \code{cpd_format = "runs"}, CPD is reported as category indexes (1, 2, ...): the
+#' columns of the CPD input file. This maps each index to cigarettes per day, the values
+#' the \code{"sparse"} and \code{"legacy"} formats and file output report.
 #'
-#' CPD is reported as category indexes (1, 2, ...), the categories of the CPD input file;
-#' what each index stands for is up to the user.
-#'
-#' @param x The \code{list(people, cpd)} result of a simulation run with
-#'   \code{cpd_format = "runs"}, or its \code{cpd} data frame.
-#' @return A \code{data.frame} with one row per person and smoking year, ordered by
-#'   person then age, and columns \code{person} (row number in \code{people}),
-#'   \code{age} and \code{cpd_category}. Never smokers have no rows.
+#' @param category Integer vector of CPD category indexes (1, 2, ...). \code{NA} stays
+#'   \code{NA}.
+#' @param values Cigarettes per day for each category, in category order. The default
+#'   is for the 6 categories of the bundled inputs. A \code{cpd_format = "runs"} result
+#'   carries the values the simulation used (the simulator's \code{cpd_category_values})
+#'   as the \code{"cpd_category_values"} attribute of its \code{cpd} data frame.
+#' @return A numeric vector the length of \code{category}: cigarettes per day for each
+#'   index.
 #' @examples
+#' shg_cpd_to_cigarettes(c(1, 3, 6))
+#' shg_cpd_to_cigarettes(c(1, 2, 5), values = c(5, 15, 25, 35, 50))
+#'
 #' shg <- new(SHGInterface)
 #' shg$input_data_folder <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
 #' shg$cpd_format <- "runs"
 #' sim <- shg$runSimFromFixedValues(200, 0, 0, 1950)
+#' sim$cpd$cigarettes_per_day <- shg_cpd_to_cigarettes(sim$cpd$cpd_category)
 #' head(sim$cpd)
-#' head(shg_expand_cpd_runs(sim))
 #' @export
-shg_expand_cpd_runs <- function(x) {
-  runs <- .shg_check_cpd_runs(if (is.data.frame(x)) x else x[["cpd"]])
-  n <- runs$end_age - runs$start_age + 1
-  idx <- rep(seq_len(nrow(runs)), n)
-  data.frame(
-    person = runs$person[idx],
-    age = runs$start_age[idx] + sequence(n) - 1L,
-    cpd_category = runs$cpd_category[idx]
-  )
+shg_cpd_to_cigarettes <- function(category, values = c(3, 10, 20, 30, 40, 60)) {
+  if (!is.numeric(values) || !length(values) || anyNA(values))
+    stop("'values' must be cigarettes per day for each CPD category.", call. = FALSE)
+  bad <- !is.na(category) & (category < 1 | category > length(values) | category != round(category))
+  if (any(bad))
+    stop("CPD category ", category[bad][1], " has no value: 'values' has ", length(values),
+         " categories.", call. = FALSE)
+  as.numeric(values[category])
 }
 
 #' Join CPD runs to the people they belong to
 #'
 #' With \code{cpd_format = "runs"}, simulations return \code{list(people, cpd)}: person
-#' results and CPD runs in two data frames. This helper puts them back together in one
-#' data frame, ready to analyse or write with \code{write.csv()}.
+#' results and CPD runs (category indexes) in two data frames. This helper puts them back
+#' together in one data frame with cigarettes per day, ready to analyse or write with
+#' \code{write.csv()}.
 #'
 #' @param x The \code{list(people, cpd)} result of a simulation run with
 #'   \code{cpd_format = "runs"}.
 #' @param shape The layout of the result:
 #'   \describe{
 #'     \item{\code{"runs"}}{One row per run: the person's columns followed by
-#'       \code{start_age}, \code{end_age} (inclusive) and \code{cpd_category}.}
+#'       \code{start_age}, \code{end_age} (inclusive), \code{cpd_category} and
+#'       \code{cigarettes_per_day}.}
 #'     \item{\code{"years"}}{One row per person and smoking age: the person's columns
-#'       followed by \code{age} and \code{cpd_category}.}
+#'       followed by \code{age}, \code{cpd_category} and \code{cigarettes_per_day}.}
 #'     \item{\code{"sparse"}}{One row per person, as \code{cpd_format = "sparse"} returns:
-#'       \code{people} plus a \code{cpd_category} string with one category per smoking
+#'       \code{people} plus a \code{cigarettes_per_day} string with one value per smoking
 #'       age, \code{""} for never smokers.}
 #'   }
 #' @param keep_never_smokers For \code{"runs"} and \code{"years"}: if \code{TRUE}
 #'   (default), people with no CPD runs get one row with \code{NA} in the CPD columns, so
 #'   everyone appears. If \code{FALSE}, they are left out. Ignored for \code{"sparse"}.
+#' @param values Cigarettes per day for each CPD category (see
+#'   \code{\link{shg_cpd_to_cigarettes}}). By default, the values the simulation used,
+#'   stored with \code{x$cpd}; 3, 10, 20, 30, 40, 60 if they are missing.
 #' @return A \code{data.frame}. For \code{"runs"} and \code{"years"}, the first column is
 #'   \code{person} (row number in \code{x$people}), followed by the columns of
 #'   \code{x$people} and the CPD columns described under \code{shape}; rows are ordered by
-#'   person, then age. For \code{"sparse"}, \code{x$people} with a \code{cpd_category}
+#'   person, then age. For \code{"sparse"}, \code{x$people} with a \code{cigarettes_per_day}
 #'   character column, identical to what \code{cpd_format = "sparse"} returns for the
 #'   same run.
-#' @seealso \code{\link{shg_expand_cpd_runs}} for the CPD runs alone, one row per age.
 #' @examples
 #' shg <- new(SHGInterface)
 #' shg$input_data_folder <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
@@ -78,32 +86,38 @@ shg_expand_cpd_runs <- function(x) {
 #' write.csv(shg_join_cpd_runs(sim), file.path(tempdir(), "histories.csv"), row.names = FALSE)
 #' }
 #' @export
-shg_join_cpd_runs <- function(x, shape = c("runs", "years", "sparse"), keep_never_smokers = TRUE) {
+shg_join_cpd_runs <- function(x, shape = c("runs", "years", "sparse"), keep_never_smokers = TRUE,
+                              values = NULL) {
   shape <- match.arg(shape)
   if (!is.list(x) || is.data.frame(x) || !is.data.frame(x[["people"]]))
     stop("'x' must be the list(people, cpd) result of a cpd_format = \"runs\" simulation.",
          call. = FALSE)
   people <- x[["people"]]
   runs <- .shg_check_cpd_runs(x[["cpd"]])
+  if (is.null(values)) values <- attr(runs, "cpd_category_values")
+  if (is.null(values)) values <- .shg_default_cpd_values
   n <- nrow(people)
   if (length(runs$person) && (min(runs$person) < 1 || max(runs$person) > n))
     stop("'x$cpd$person' must be row numbers in 'x$people'.", call. = FALSE)
   ord <- order(runs$person, runs$start_age, method = "radix")
   if (is.unsorted(ord)) runs <- runs[ord, , drop = FALSE]
+  cigs <- shg_cpd_to_cigarettes(runs$cpd_category, values)
 
   if (shape == "sparse") {
-    people$cpd_category <- .shg_cpd_sparse_strings(runs, n)
+    people$cigarettes_per_day <- .shg_cpd_sparse_strings(runs, cigs, n)
     return(people)
   }
 
   if (shape == "runs") {
     who <- runs$person
     cpd <- list(start_age = runs$start_age, end_age = runs$end_age,
-                cpd_category = runs$cpd_category)
+                cpd_category = runs$cpd_category, cigarettes_per_day = cigs)
   } else {
-    long <- shg_expand_cpd_runs(runs)
-    who <- long$person
-    cpd <- as.list(long[c("age", "cpd_category")])
+    len <- runs$end_age - runs$start_age + 1
+    idx <- rep(seq_along(len), len)
+    who <- runs$person[idx]
+    cpd <- list(age = runs$start_age[idx] + sequence(len) - 1L,
+                cpd_category = runs$cpd_category[idx], cigarettes_per_day = cigs[idx])
   }
   row <- seq_along(who)
   if (keep_never_smokers) {
@@ -116,17 +130,20 @@ shg_join_cpd_runs <- function(x, shape = c("runs", "years", "sparse"), keep_neve
   list2DF(c(list(person = who), lapply(people, `[`, who), lapply(cpd, `[`, row)))
 }
 
-# One "sparse" CPD string per person from runs sorted by person and start age: the CPD
-# category for each smoking age, separated by ", ". Many people share the same
-# runs, so each distinct string (and each distinct prefix of one) is built only once.
-.shg_cpd_sparse_strings <- function(runs, n) {
+# One "sparse" CPD string per person from runs sorted by person and start age: cigarettes
+# per day (cigs, one per run) for each smoking age, separated by ", ", as the engine writes
+# them. Many people share the same runs, so each distinct string (and each distinct prefix
+# of one) is built only once.
+.shg_cpd_sparse_strings <- function(runs, cigs, n) {
   out <- character(n)
   if (!nrow(runs)) return(out)
   len <- runs$end_age - runs$start_age + 1
   piece_key <- runs$cpd_category * 1000 + len
   pieces <- unique(piece_key)
+  first <- match(pieces, piece_key)
   piece_id <- match(piece_key, pieces)
-  piece_str <- strrep(paste0(pieces %/% 1000, ", "), pieces %% 1000)
+  piece_str <- strrep(paste0(sprintf("%g", cigs[first]), ", "),
+                      len[first])
   # node[i]: index in strs of person i's string so far (1 is the empty string).
   strs <- ""
   node <- rep(1, n)

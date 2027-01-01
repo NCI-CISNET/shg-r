@@ -1,7 +1,8 @@
-# CPD is output as category indexes (1, 2, ...), one per category of the CPD input file,
-# whatever the number of categories. cpd_category_values (cigarettes per day for each
-# category) is used only by the former-smoker Burns formula; it defaults to 3, 10, 20, 30,
-# 40, 60 for 6 categories and must be set for any other number.
+# "runs" output reports CPD as category indexes (1, 2, ...), one per category of the CPD input
+# file, whatever the number of categories. The "sparse" and "legacy" formats and file output
+# report cigarettes per day, from cpd_category_values (cigarettes per day for each category,
+# also used by the former-smoker Burns formula). It defaults to 3, 10, 20, 30, 40, 60 for 6
+# categories and must be set for any other number.
 
 # Bundled inputs with CPD categories 5 and 6 merged into one (5 categories). Mortality keeps
 # CS_CAT1..CS_CAT(mort_cs) columns.
@@ -32,18 +33,18 @@ cat_run <- function(dir, values = NULL, n = 5000, format = "runs", yob = 1950) {
   out
 }
 
-test_that("every output format reports CPD category indexes", {
+test_that("runs report category indexes; sparse and legacy report cigarettes per day", {
   dir <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
   runs <- cat_run(dir, n = 3000)
   expect_true(all(runs$cpd$cpd_category %in% 1:6))
   sparse <- cat_run(dir, n = 3000, format = "sparse")
-  expect_false("cigarettes_per_day" %in% names(sparse))
-  values <- as.integer(unlist(strsplit(sparse$cpd_category[nzchar(sparse$cpd_category)], ", ")))
-  expect_true(all(values %in% 1:6))
+  expect_false("cpd_category" %in% names(sparse))
+  values <- as.numeric(unlist(strsplit(sparse$cigarettes_per_day[nzchar(sparse$cigarettes_per_day)], ", ")))
+  expect_true(all(values %in% c(3, 10, 20, 30, 40, 60)))
   expect_identical(shg_join_cpd_runs(runs, "sparse"), sparse)
   legacy <- cat_run(dir, n = 3000, format = "legacy")
-  first <- legacy$cpd_category[nzchar(legacy$cpd_category)][1]
-  expect_match(first, "^[0-9]+ \\([1-6]\\)")
+  first <- legacy$cigarettes_per_day[nzchar(legacy$cigarettes_per_day)][1]
+  expect_match(first, "^[0-9]+ \\((3|10|20|30|40|60)\\)")
 })
 
 test_that("a CPD file with 5 categories works once cpd_category_values is set", {
@@ -54,6 +55,9 @@ test_that("a CPD file with 5 categories works once cpd_category_values is set", 
   res <- cat_run(dir, values = c(3, 10, 20, 30, 45), n = 20000)
   expect_true(all(res$cpd$cpd_category %in% 1:5))
   expect_true(5 %in% res$cpd$cpd_category)
+  sparse <- cat_run(dir, values = c(3, 10, 20, 30, 45), n = 20000, format = "sparse")
+  expect_identical(shg_join_cpd_runs(res, "sparse"), sparse)
+  expect_true(any(grepl("45", sparse$cigarettes_per_day, fixed = TRUE)))
 })
 
 test_that("the mortality file needs a CS column for every CPD category", {
@@ -71,7 +75,8 @@ test_that("cpd_category_values only changes former smokers' mortality", {
   p1 <- doubled$people
   expect_identical(p1$smoking_initiation_age, p0$smoking_initiation_age)
   expect_identical(p1$smoking_cessation_age, p0$smoking_cessation_age)
-  expect_identical(doubled$cpd, base$cpd)
+  strip <- function(cpd) `attr<-`(cpd, "cpd_category_values", NULL)
+  expect_identical(strip(doubled$cpd), strip(base$cpd))
   changed <- p1$age_at_death != p0$age_at_death
   expect_gt(sum(changed), 0)
   # Only people who quit (and so have former-smoker years) can change.
