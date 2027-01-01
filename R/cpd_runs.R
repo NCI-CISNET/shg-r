@@ -8,16 +8,16 @@
 
 #' Cigarettes per day for CPD category indexes
 #'
-#' With \code{cpd_format = "runs"}, CPD is reported as category indexes (1, 2, ...): the
-#' columns of the CPD input file. This maps each index to cigarettes per day, the values
-#' the \code{"sparse"} and \code{"legacy"} formats and file output report.
+#' Translates CPD category numbers (1, 2, ...) into cigarettes per day. Use it to add a
+#' column to a \code{cpd_format = "runs"} result. To combine people and CPD into one
+#' table, use \code{\link{shg_join_cpd_runs}}.
 #'
 #' @param category Integer vector of CPD category indexes (1, 2, ...). \code{NA} stays
 #'   \code{NA}.
-#' @param values Cigarettes per day for each category, in category order. The default
-#'   is for the 6 categories of the bundled inputs. A \code{cpd_format = "runs"} result
-#'   carries the values the simulation used (the simulator's \code{cpd_category_values})
-#'   as the \code{"cpd_category_values"} attribute of its \code{cpd} data frame.
+#' @param values Required: cigarettes per day for each category, in category order, as
+#'   positive whole numbers. There is no default. A \code{cpd_format = "runs"} result
+#'   stores the values used in the simulation in
+#'   \code{attr(x$cpd, "cpd_category_values")}.
 #' @return A numeric vector the length of \code{category}: cigarettes per day for each
 #'   index.
 #' @examples
