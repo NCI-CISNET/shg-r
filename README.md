@@ -268,7 +268,11 @@ The `sparse` strings hold one value per smoking age, starting at the initiation 
 
 ### CPD categories
 
-Specify one cigarettes-per-day value for each category (each `CAT` column of the CPD file). The values are used for the cigarettes per day output and by the former-smoker mortality formula, which uses each person's average CPD. The mortality file needs exactly one `CS_CAT` column per category.
+**You must specify a cigarettes-per-day value for every CPD category, including when the CPD file has 6.** SHG-R has no default values. A run without them stops with an error.
+
+Give one value per category (each `CAT` column of the CPD file), in the smoking parameter set's `metadata.yml` or in the `cpd_category_values` property. The values are used for the cigarettes per day output and by the former-smoker mortality formula, which uses each person's average CPD. The mortality file needs exactly one `CS_CAT` column per category.
+
+Earlier versions of SHG-R assumed 6 categories worth 3, 10, 20, 30, 40 and 60 cigarettes per day. They are shown below for reference only, and may not suit your parameter set.
 
 Either add a `cpd_categories` block to the smoking parameter set's `metadata.yml` (next to `cpd.csv`, or one level above a `params/` folder; `load_params()` picks it up). This is the block for the US (NHIS) categories; `value` is what the simulation uses:
 
