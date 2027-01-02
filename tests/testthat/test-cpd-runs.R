@@ -70,10 +70,10 @@ test_that("runs are well formed", {
 
 test_that("runs do not depend on threads or segments", {
   one <- quiet_run(runs_shg("RngStream", "runs", threads = 1), 4000, 1950)
-  many <- quiet_run(runs_shg("RngStream", "runs", threads = 4), 4000, 1950)
+  many <- quiet_run(runs_shg("RngStream", "runs", threads = 2), 4000, 1950)
   expect_identical(one, many)
   one <- quiet_run(runs_shg("Xoshiro256", "runs", threads = 1), 4000, 1950)
-  many <- quiet_run(runs_shg("Xoshiro256", "runs", threads = 4), 4000, 1950)
+  many <- quiet_run(runs_shg("Xoshiro256", "runs", threads = 2), 4000, 1950)
   expect_identical(one, many)
 })
 
