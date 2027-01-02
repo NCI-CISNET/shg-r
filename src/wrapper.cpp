@@ -1610,7 +1610,11 @@ Rcpp::List SHGInterface::buildConfig(bool debug, bool use_effective_runtime, boo
   config["rng_strategy"] = rng_strategy;
   config["legacy_rng_streams"] = legacy_rng_streams;
   config["legacy_mortality_lookup"] = legacy_mortality_lookup;
-  if (!cpd_category_values.empty()) config["cpd_category_values"] = get_cpd_category_values();
+  // A repro config records the values the run used, also those read from metadata.yml.
+  if (use_effective_runtime && has_effective_runtime_config_ && !run_cpd_values.empty())
+     config["cpd_category_values"] = Rcpp::NumericVector(run_cpd_values.begin(), run_cpd_values.end());
+  else if (!cpd_category_values.empty())
+     config["cpd_category_values"] = get_cpd_category_values();
   const bool use_effective = use_effective_runtime && has_effective_runtime_config_;
   config["number_of_segments"] = use_effective ? last_effective_number_of_segments_ : number_of_segments;
   // Reproducibility export (getReproConfig): omit num_threads — outcomes must not depend on

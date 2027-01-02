@@ -59,3 +59,9 @@ test_that("large seeds and counts survive a YAML round trip", {
   expect_equal(as.numeric(back$seeds), 123456789012, tolerance = 0)
   expect_equal(as.numeric(back$individuals), 12345678, tolerance = 0)
 })
+
+test_that("getReproConfig() records the CPD values the run used", {
+  shg <- new(SHGInterface)
+  shg$runSimFromFixedValues(100, 0, 0, 1950)
+  expect_equal(as.numeric(shg$getReproConfig()$cpd_category_values), c(3, 10, 20, 30, 40, 60))
+})
