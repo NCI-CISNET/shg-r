@@ -205,6 +205,16 @@ static vector<double> checkCpdInputs(SmokingSimulatorSharedData* pSharedData, bo
 }
 
 SmokingSimulatorSharedData* SHGInterface::acquireSharedData() {
+   // Setting the *_params_source properties only records where inputs came from. If the inputs
+   // are still the bundled ones, the user most likely expected them to be loaded.
+   if ((!smok_params_source_.empty() || !mort_params_source_.empty()) &&
+       input_data_folder == find_default_data_path()) {
+      Rcpp::Function warning("warning");
+      warning("smok_params_source / mort_params_source do not load anything: this run uses the "
+              "bundled inputs. Load parameter sets with shg_load_params().",
+              Rcpp::Named("call.") = false);
+   }
+
    const string initFile = input_data_folder + "/" + initiation_filename;
    const string cessFile = input_data_folder + "/" + cessation_filename;
    const string lifeFile = input_data_folder + "/" + mortality_filename_;

@@ -104,3 +104,9 @@ test_that("more segments than people is not a division by zero", {
   shg$number_of_segments <- 8
   expect_equal(nrow(shg$runSimFromFixedValues(3, 0, 0, 1950)), 3)
 })
+
+test_that("setting a params source without loading it warns", {
+  shg <- new(SHGInterface)
+  shg$smok_params_source <- "not-loaded.zip"
+  expect_warning(shg$runSimFromFixedValues(100, 0, 0, 1950), "do not load anything")
+})
