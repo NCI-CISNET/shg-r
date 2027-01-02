@@ -1,6 +1,6 @@
 # SmokingHistoryGenerator
 
-## 7.2.0 (unreleased)
+## 7.2.0
 
 ### Any number of CPD categories
 
@@ -28,7 +28,7 @@
 - **Effect** (bundled inputs, men born 1950, by average CPD): mean age at death +0.35 years for 3/day smokers, -0.7 for 10/day, -2.2 for 20/day, -3.2 for 30/day, -3.8 for 40/day and -4.4 for 60/day; never smokers unchanged.
 - `legacy_mortality_lookup = TRUE` restores the old lookup and reproduces earlier results exactly. Configs with `config_version` 1.0 or 1.1 load with `TRUE`; `getConfig()` now writes `config_version` 1.2 with the new field.
 - The number of smoking-status columns is read from the mortality file instead of being fixed at six. With the new lookup the file needs exactly one `CS_CAT` column per CPD category; otherwise the run stops with an error before simulating.
-- `demo("smoker-mortality-columns")` shows the column each smoker gets and checks the rules by experiment. New tests fail if any column is ignored, read at the wrong age, or read for the wrong people.
+- The script `demo/smoker-mortality-columns.R` in the GitHub repository shows the column each smoker gets and checks the rules by experiment. New tests fail if any column is ignored, read at the wrong age, or read for the wrong people.
 - Engine build id is now `6.9.0`.
 
 ### Xoshiro256 random number strategy (opt-in)

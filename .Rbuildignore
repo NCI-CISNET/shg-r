@@ -52,3 +52,4 @@
 ^.*\.py[cod]$
 ^tests/testthat/_snaps
 ^tests/testdata/NHIS-1965-2016
+^cran-comments\.md$

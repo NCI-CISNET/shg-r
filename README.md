@@ -45,6 +45,11 @@ shg$cessation_filename  <- "smok/cessation.csv"
 shg$cpd_filename        <- "smok/cpd.csv"
 shg$mortality_filename  <- "mort/acm.csv"  # or mort/ocm-excl-lung-cancer.csv
 
+# Cigarettes per day for each CPD category are required (see "CPD categories").
+# They are read from a cpd_categories block in smok/metadata.yml. If your folder
+# has none, set one value per category yourself, for example (US NHIS categories):
+# shg$cpd_category_values <- c(3, 10, 20, 30, 40, 60)
+
 run_cfg <- list(
   individuals = 1e5,
   race = 0,
@@ -251,7 +256,7 @@ Earlier engines used `CS_CAT1` at age + 1 for every smoker. To reproduce results
 shg$legacy_mortality_lookup <- TRUE
 ```
 
-`demo("smoker-mortality-columns", package = "SmokingHistoryGenerator")` shows which column each smoker gets, checks the rules by experiment, and compares mean age at death before and after.
+The script [`demo/smoker-mortality-columns.R`](https://github.com/NCI-CISNET/shg-r/blob/main/demo/smoker-mortality-columns.R) in the GitHub repository shows which column each smoker gets, checks the rules by experiment, and compares mean age at death before and after.
 
 ## CPD Output Format
 
