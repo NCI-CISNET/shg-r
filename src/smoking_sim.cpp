@@ -1572,8 +1572,10 @@ std::lock_guard<std::mutex> lock(dataMutex);
          lNumLinesRead++;
 
          if (!require_row_fields(sInputLine, ((bIsCsv && !csvHasRaceCol) ? 4 : 5) + gwNumIntensityGrps,
-                                 bIsCsv, sCpdFile, lNumLinesRead))
+                                 bIsCsv, sCpdFile, lNumLinesRead)) {
+            lNumLinesRead--;
             continue;
+         }
          pTokenPtr          = strtok(sInputLine, ",");
          if (bIsCsv) {
             if (csvHasRaceCol) {
