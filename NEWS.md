@@ -1,5 +1,9 @@
 # SmokingHistoryGenerator
 
+## 7.2.1
+
+- The CPD category values can also be given in a `cpd_categories.txt` file in the smoking parameter set, one value per category. It takes precedence over the `cpd_categories` block of `metadata.yml`; `cpd_category_values` takes precedence over both. The same checks apply: one positive integer for each CPD category.
+
 ## 7.2.0
 
 ### Fixes found in pre-release testing
