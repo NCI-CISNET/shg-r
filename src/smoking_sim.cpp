@@ -1322,6 +1322,39 @@ void strip_line_terminator(char* line) {
    if (line) line[strcspn(line, "\r\n")] = '\0';
 }
 
+// Data rows are split with strtok, which skips empty cells and returns NULL at the end of a
+// short row. Check a row first: its first `needed` comma-separated fields must be present and
+// not blank, and with `exact` no further non-blank field may follow. Returns false for a
+// blank line, true for a complete row.
+static bool require_row_fields(const char* line, long needed, bool exact,
+                               const char* file, long lineNumber) {
+   long index = 0, present = 0, extra = 0;
+   bool blankLine = true, fieldHasText = false;
+   for (const char* c = line; ; ++c) {
+      if (*c == ',' || *c == '\0') {
+         if (fieldHasText) {
+            if (index < needed) present++;
+            else extra++;
+         }
+         index++;
+         fieldHasText = false;
+         if (*c == '\0') break;
+      } else if (*c != ' ' && *c != '\t' && *c != '\r' && *c != '\n') {
+         fieldHasText = true;
+         blankLine = false;
+      }
+   }
+   if (blankLine) return false;
+   if (present < needed || (exact && extra > 0)) {
+      char message[500];
+      snprintf(message, sizeof(message),
+               "Row %ld of the data rows in file %s needs %ld values, one in every column; it has a missing, blank or extra value.\n",
+               lineNumber, file, needed);
+      throw SimException("Error", message);
+   }
+   return true;
+}
+
 static bool csv_token_ieq(const char* token, const char* word) {
    if (!token || !word) return false;
    while (*token && *word) {
@@ -1538,6 +1571,9 @@ std::lock_guard<std::mutex> lock(dataMutex);
 
          lNumLinesRead++;
 
+         if (!require_row_fields(sInputLine, ((bIsCsv && !csvHasRaceCol) ? 4 : 5) + gwNumIntensityGrps,
+                                 bIsCsv, sCpdFile, lNumLinesRead))
+            continue;
          pTokenPtr          = strtok(sInputLine, ",");
          if (bIsCsv) {
             if (csvHasRaceCol) {
@@ -2143,6 +2179,11 @@ void Smoking_Simulator::LoadProbabilityData(const char* sDataFileName, DataType 
       while (fgets(sInputLine, 3000, pProbabilityFile) != NULL) {
          strip_line_terminator(sInputLine);
          lNumLinesRead++;
+         if (!require_row_fields(sInputLine, ((bIsCsv && !csvHasRaceCol) ? 2 : 3) + gwNumBirthCohorts,
+                                 false, sDataFileName, lNumLinesRead)) {
+            lNumLinesRead--;
+            continue;
+         }
          pTokenPtr  = strtok(sInputLine, ",");
          if (bIsCsv) {
             if (csvHasRaceCol) {
@@ -2407,6 +2448,11 @@ std::lock_guard<std::mutex> lock(dataMutex);
       while (fgets(sInputLine, sizeof(sInputLine), pMortalityFile)!=NULL) {
          strip_line_terminator(sInputLine);
          lNumLinesRead++;
+         if (!require_row_fields(sInputLine, (bIsCsv && !csvHasRaceCol) ? 3 : 4, false,
+                                 sMortalityFileName, lNumLinesRead)) {
+            lNumLinesRead--;
+            continue;
+         }
          pTokenPtr  = strtok(sInputLine, ",");
          if (bIsCsv) {
             if (csvHasRaceCol) {

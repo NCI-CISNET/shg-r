@@ -1,0 +1,44 @@
+# Fixes found in pre-release testing of 7.2.0
+
+bundled <- function() system.file("extdata", "2018", package = "SmokingHistoryGenerator")
+
+# A copy of the bundled inputs to edit.
+input_copy <- function() {
+  d <- tempfile()
+  dir.create(file.path(d, "smok"), recursive = TRUE)
+  dir.create(file.path(d, "mort"))
+  file.copy(list.files(file.path(bundled(), "smok"), full.names = TRUE), file.path(d, "smok"))
+  file.copy(list.files(file.path(bundled(), "mort"), full.names = TRUE), file.path(d, "mort"))
+  d
+}
+
+run_folder <- function(d, n = 200) {
+  shg <- new(SHGInterface)
+  shg$input_data_folder <- d
+  shg$runSimFromFixedValues(n, 0, 0, 1950)
+}
+
+edit_line <- function(path, i, f) {
+  lines <- readLines(path)
+  lines[i] <- f(lines[i])
+  writeLines(lines, path)
+}
+
+test_that("a short or blank-celled input row is an error, not a crash", {
+  drop_last <- function(x) sub(",[^,]*$", "", x)
+  blank_cell <- function(x) sub(",[^,]*(,[^,]*)$", ",\\1", x)
+  for (file in c("smok/cpd.csv", "smok/initiation.csv", "smok/cessation.csv")) {
+    for (damage in list(drop_last, blank_cell)) {
+      d <- input_copy()
+      edit_line(file.path(d, file), 20, damage)
+      expect_error(suppressWarnings(run_folder(d)), info = file)
+    }
+  }
+})
+
+test_that("blank lines in input files are ignored", {
+  d <- input_copy()
+  for (file in c("smok/cpd.csv", "smok/initiation.csv", "smok/cessation.csv", "mort/acm.csv"))
+    cat("\n", file = file.path(d, file), append = TRUE)
+  expect_identical(run_folder(d), run_folder(bundled()))
+})
