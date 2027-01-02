@@ -248,6 +248,7 @@ The mortality file has a never-smoker column (`NS`) and one current-smoker colum
 
 - each year, a current smoker's risk comes from the column of their CPD category that year;
 - a former smoker's risk uses the Burns excess-risk formula, blending `NS` with the column of their category in the last year they smoked, so risk continues from where it was when they quit;
+- the formula's average CPD covers the years smoked, up to the last year smoked (the quit age is not counted);
 - both are read at the person's age.
 
 Earlier engines used `CS_CAT1` at age + 1 for every smoker. To reproduce results from before the fix:

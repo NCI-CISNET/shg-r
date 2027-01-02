@@ -656,7 +656,7 @@ void Smoking_Simulator::CalcCigarettesPerDaySwitch() {
       gdPersonsCPDbyAge[m] = CpdCategoryValue(cat);
       dSumOfCpd += gdPersonsCPDbyAge[m];
    }
-   gdPersonsAvgCPD = dSumOfCpd / (double)wYearsAsSmoker;
+   SetPersonsAvgCPD(dSumOfCpd, wYearsAsSmoker);
 }
 
 // Original per-person implementation; used as the fallback for unusual inputs.
@@ -910,7 +910,7 @@ void Smoking_Simulator::CalcCigarettesPerDaySwitchUncached() {
       }
       
       // Calculate average cigarettes smoked per day for the individual  
-      gdPersonsAvgCPD = dSumOfCpd / (double)wYearsAsSmoker;
+      SetPersonsAvgCPD(dSumOfCpd, wYearsAsSmoker);
 
    } catch(SimException ex) {
       ex.AddCallPath("CalcCigarettesPerDay()");
@@ -977,6 +977,18 @@ double Smoking_Simulator::CpdCategoryValue(long lGroup) const {
    if (lGroup < (long)gdCpdCategoryValues.size()) return gdCpdCategoryValues[lGroup];
    throw SimException("Error", "Cigarettes per day are needed for each CPD category: set one value per "
                                "CPD category (cpd_category_values).");
+}
+
+// Average cigarettes per day for the former-smoker Burns formula: the years smoked, from the
+// initiation age to the last year smoked (the age before the quit age; the initiation age if
+// they quit the year they start). dSumOfCpd and wYears cover the initiation age through the
+// quit age. The legacy lookup also counts the quit age, to reproduce earlier results.
+void Smoking_Simulator::SetPersonsAvgCPD(double dSumOfCpd, short wYears) {
+   if (!gbLegacyMortalityLookup && gwPersonsCessAge != -999 && gwPersonsCessAge > gwPersonsInitAge) {
+      dSumOfCpd -= gdPersonsCPDbyAge[gwPersonsCessAge - gwPersonsInitAge];
+      wYears--;
+   }
+   gdPersonsAvgCPD = dSumOfCpd / (double)wYears;
 }
 
 // Mortality columns for this smoker, from their CPD by age (set by CalcCigarettesPerDaySwitch):

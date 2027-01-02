@@ -331,6 +331,7 @@ class Smoking_Simulator {
       int giNumMortColAges = 0;
       int giFormerMortCol = COL_Current_Q1;  // column for the former-smoker blend
       void SetSmokerMortalityColumns();
+      void SetPersonsAvgCPD(double dSumOfCpd, short wYears);
       int CurrentSmokerMortCol(short wAge) const {
          long m = long(wAge) - long(gwPersonsInitAge);
          if (m < 0) m = 0;
