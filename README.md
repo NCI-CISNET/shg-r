@@ -276,11 +276,31 @@ The `sparse` strings hold one value per smoking age, starting at the initiation 
 
 **You must specify a cigarettes-per-day value for every CPD category, including when the CPD file has 6.** SHG-R has no default values. A run without them stops with an error.
 
-Give one value per category (each `CAT` column of the CPD file), in the smoking parameter set's `metadata.yml` or in the `cpd_category_values` property. The values are used for the cigarettes per day output and by the former-smoker mortality formula, which uses each person's average CPD. The mortality file needs exactly one `CS_CAT` column per category.
+Give one value per category (each `CAT` column of the CPD file) in one of three places. The first one found is used:
+
+1. the `cpd_category_values` property;
+2. a `cpd_category_values.txt` file in the smoking parameter set;
+3. the `cpd_categories` block of the parameter set's `metadata.yml`.
+
+The values are used for the cigarettes per day output and by the former-smoker mortality formula, which uses each person's average CPD. The mortality file needs exactly one `CS_CAT` column per category.
 
 Earlier versions of SHG-R assumed 6 categories worth 3, 10, 20, 30, 40 and 60 cigarettes per day. They are shown below for reference only, and may not suit your parameter set.
 
-Either add a `cpd_categories` block to the smoking parameter set's `metadata.yml` (next to `cpd.csv`, or one level above a `params/` folder; `load_params()` picks it up). This is the block for the US (NHIS) categories; `value` is what the simulation uses:
+Both files go next to `cpd.csv`, or one level above a `params/` folder; `load_params()` picks them up.
+
+`cpd_category_values.txt` lists the values in category order, separated by new lines, spaces or commas. Text after `#` is a comment:
+
+```text
+# cigarettes per day for categories 1 to 6
+3
+10
+20
+30
+40
+60
+```
+
+In `metadata.yml`, add a `cpd_categories` block. This is the block for the US (NHIS) categories; `value` is what the simulation uses:
 
 ```yaml
 cpd_categories:
@@ -292,7 +312,7 @@ cpd_categories:
   6: {min: 46, max: null, value: 60}
 ```
 
-or set them yourself, which takes precedence over `metadata.yml`:
+Or set them yourself, which takes precedence over both files:
 
 ```r
 shg$cpd_category_values <- c(3, 10, 20, 30, 40, 60)

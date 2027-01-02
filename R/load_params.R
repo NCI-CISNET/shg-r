@@ -20,7 +20,8 @@
 #'
 #' Each zip uses the **shg-params** release layout (`params/` CSVs plus
 #' `metadata.yml`; the smoking `metadata.yml` should give each CPD category's
-#' value in a `cpd_categories` block). The simulator expects `smok/*.csv` and `mort/*.csv`
+#' value in a `cpd_categories` block, or a `cpd_category_values.txt` file can). The
+#' simulator expects `smok/*.csv` and `mort/*.csv`
 #' under one folder; this function materializes that tree from the two zips.
 #'
 #' @param shg An `SHGInterface` instance.
@@ -414,6 +415,10 @@ clear_params_cache <- shg_clear_params_cache
   meta <- file.path(smok_root, "metadata.yml")
   if (file.exists(meta))
     .shg_copy_or_link(meta, file.path(smk_out, "metadata.yml"))
+  # cpd_category_values.txt, if the set has one: at its root or next to cpd.csv
+  text <- .shg_cpd_sidecar_path(file.path(smok_root, "params", "cpd.csv"), "cpd_category_values.txt")
+  if (!is.null(text))
+    .shg_copy_or_link(text, file.path(smk_out, "cpd_category_values.txt"))
   for (f in c("acm.csv", "ocm-excl-lung-cancer.csv")) {
     src <- file.path(mort_root, "params", f)
     if (file.exists(src))
@@ -426,7 +431,8 @@ clear_params_cache <- shg_clear_params_cache
   combined <- .shg_params_combined_cache_path(smok_src, mort_src)
   # A tree merged by an earlier version has no smoking metadata.yml: merge it again
   if (.shg_merged_cache_intact(combined, mort_params_type) &&
-        file.exists(file.path(combined, "smok", "metadata.yml")))
+        file.exists(file.path(combined, "smok", "metadata.yml")) &&
+        !.shg_merge_lacks_cpd_text(smok_src, combined))
     return(combined)
 
   smok_cache <- .shg_params_cache_path(smok_src)
@@ -437,6 +443,13 @@ clear_params_cache <- shg_clear_params_cache
   .shg_normalize_table_dirs(mort_cache)
   .shg_materialize_engine_tree(smok_cache, mort_cache, combined)
   combined
+}
+
+# TRUE if the smoking set has cpd_category_values.txt but a tree merged by an earlier version lacks it.
+.shg_merge_lacks_cpd_text <- function(smok_src, combined) {
+  !file.exists(file.path(combined, "smok", "cpd_category_values.txt")) &&
+    length(list.files(.shg_params_cache_path(smok_src), "^cpd_category_values\\.txt$",
+                      recursive = TRUE)) > 0
 }
 
 .shg_merged_cache_intact <- function(combined_path, mort_params_type = "acm") {
