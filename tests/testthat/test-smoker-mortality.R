@@ -202,3 +202,36 @@ test_that("a mortality file without a column per CPD category is rejected", {
   # The legacy lookup only reads CS_CAT1, so it still runs.
   expect_s3_class(mort_run(inp$dir, legacy = TRUE, n = 2000)$people, "data.frame")
 })
+
+test_that("average CPD stops at the last year smoked (legacy also counts the quit age)", {
+  # Everyone smokes in category 1 before age 40 and in category 6 from age 40, so for a
+  # person who quits at 40 the category 6 value appears only in the quit-age CPD entry.
+  inputs <- mort_test_inputs()
+  cpd_path <- file.path(inputs$dir, "smok", "cpd.csv")
+  cpd <- utils::read.csv(cpd_path)
+  cpd[paste0("CAT", 1:6)] <- 0
+  cpd$CAT1[cpd$AGE < 40] <- 1
+  cpd$CAT6[cpd$AGE >= 40] <- 1
+  utils::write.csv(cpd, cpd_path, row.names = FALSE, quote = FALSE)
+
+  run <- function(cat6_value, legacy) {
+    shg <- new(SHGInterface)
+    shg$input_data_folder <- inputs$dir
+    shg$legacy_mortality_lookup <- legacy
+    shg$cpd_category_values <- c(3, 10, 20, 30, 40, cat6_value)
+    shg$num_threads <- 2
+    shg$number_of_segments <- 4
+    out <- NULL
+    utils::capture.output(out <- shg$runSimFromFixedValues(100000, 0, 0, 1940))
+    out
+  }
+
+  for (legacy in c(FALSE, TRUE)) {
+    low <- run(60, legacy)
+    high <- run(600, legacy)
+    quit_at_40 <- low$smoking_cessation_age == 40 & low$smoking_initiation_age < 40
+    expect_gt(sum(quit_at_40), 100)
+    changed <- sum(low$age_at_death[quit_at_40] != high$age_at_death[quit_at_40])
+    if (legacy) expect_gt(changed, 0) else expect_equal(changed, 0)
+  }
+})

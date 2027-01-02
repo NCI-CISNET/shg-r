@@ -27,6 +27,7 @@
 
 - **The bug.** Mortality for current and former smokers ignored smoking intensity. The mortality file has a never-smoker column (`NS`) and one current-smoker column per CPD category (`CS_CAT1` = 3 cigarettes per day, ..., `CS_CAT6` = 60). The code that picked a smoker's column was lost when CPD became year-by-year categories, so every smoker's risk came from `CS_CAT1`, read one year of age too late (age + 1), and `CS_CAT6` was never loaded. Present since the 6.3.3.1 engine source.
 - **The fix.** Each year, a current smoker's risk comes from the column of their CPD category that year, at their age. A former smoker's Burns excess-risk blend uses the column of their category in the last year they smoked, so their risk continues from where it was when they quit (in the quit year the blend equals that column). Never smokers are unchanged.
+- **Average CPD of former smokers.** The Burns formula's average cigarettes per day now stops at the last year smoked, the same age that picks the column. Earlier engines also counted the quit age. The sparse and runs CPD outputs still list that age. In checks with 1M people per sex born 1950, this changes the age at death of about 0.2% of people who quit. `legacy_mortality_lookup = TRUE` keeps the earlier average.
 - **Example** (man born 1960, NHIS-2018 all-cause table): he smokes 20/day from 18, 10/day from 40, and quits at 45.
 
   | Ages | Status | Before (all engines to 6.8.0) | Now |
