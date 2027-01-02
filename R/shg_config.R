@@ -486,7 +486,8 @@ shg_write_config_yaml <- function(config, path) {
   cfg <- .shg_sanitize_config_for_yaml(config)
   cfg <- .shg_normalize_for_yaml_write(cfg)
   cfg <- .shg_rename_repeat_to_individuals(cfg)
-  yaml::write_yaml(cfg, path)
+  # 17 significant digits: the default of 8 rounds large seeds, so a replay would differ
+  yaml::write_yaml(cfg, path, precision = 17)
   invisible(path)
 }
 
@@ -655,7 +656,7 @@ shg_write_config_yaml <- function(config, path) {
     return(cfg)
   # For larger runs, store count in compact scientific notation for readability.
   if (abs(n_num) >= 1e5) {
-    s <- format(n_num, scientific = TRUE, trim = TRUE)
+    s <- format(n_num, scientific = TRUE, trim = TRUE, digits = 15)
     s <- tolower(s)
     s <- sub("e\\+0*", "e", s)
     s <- sub("e-0*", "e-", s)

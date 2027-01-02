@@ -51,3 +51,11 @@ test_that("useConfig() does not keep CPD values from an earlier setup", {
   shg$useConfig(config)
   expect_length(shg$cpd_category_values, 0)
 })
+
+test_that("large seeds and counts survive a YAML round trip", {
+  path <- tempfile(fileext = ".yml")
+  shg_write_config_yaml(list(seeds = 123456789012, individuals = 12345678), path)
+  back <- yaml::read_yaml(path)
+  expect_equal(as.numeric(back$seeds), 123456789012, tolerance = 0)
+  expect_equal(as.numeric(back$individuals), 12345678, tolerance = 0)
+})
