@@ -40,7 +40,7 @@ shg_cpd_to_cigarettes <- function(category, values) {
   if (any(bad))
     stop("CPD category ", category[bad][1], " has no value: 'values' has ", length(values),
          " categories.", call. = FALSE)
-  as.numeric(values[category])
+  as.numeric(values[as.integer(category)])
 }
 
 #' Join CPD runs to the people they belong to

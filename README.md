@@ -217,7 +217,7 @@ RNGSTREAM_SIM_POP <- shg$runSimFromDataFrame(pop)
 | `rng_strategy` | Streams | Threads | Use when |
 |---|---|---|---|
 | `"RngStream"` (default) | one set per person | any | Default. MRG32k3a substreams, which are provably non-overlapping. |
-| `"Xoshiro256"` | one set per person | any | Opt-in, roughly 1.5–1.8× faster. See the note on stream overlap below. |
+| `"Xoshiro256"` | one set per person | any | Opt-in, about 1.2× faster single-threaded. See the note on stream overlap below. |
 | `"RngStream"` with `legacy_rng_streams = TRUE` | shared per segment | any | Reproducing results from SmokingHistoryGenerator 7.0.0 and earlier. Use the same `number_of_segments` as the original run. |
 | `"MersenneTwister"` | shared | 1 only | Reproducing the legacy command line version (see below). |
 
@@ -326,7 +326,7 @@ Timings for 1M people at 10 threads (mean of birth cohorts 1940, 1960, 1980 and 
 | `"sparse"` (default) | 0.123 s | 0.143 s | 38 MB |
 | `"legacy"` | 0.224 s | 0.246 s | 81 MB |
 
-Single-threaded, `Xoshiro256` is about 1.8 times as fast as `RngStream`. The two strategies give different (equally valid) results for the same population; see the RNG notes above.
+Single-threaded, `Xoshiro256` is about 1.2 times as fast as `RngStream`. The two strategies give different (equally valid) results for the same population; see the RNG notes above.
 
 ### CPD runs
 
@@ -342,7 +342,7 @@ shg$cpd_format <- "runs"
 sim <- shg$runSimFromFixedValues(1000, 0, 0, 1950)
 head(sim$cpd)
 #>   person start_age end_age cpd_category
-sim$cpd$cigarettes_per_day <- shg_cpd_to_cigarettes(sim$cpd$cpd_category)
+sim$cpd$cigarettes_per_day <- shg_cpd_to_cigarettes(sim$cpd$cpd_category, attr(sim$cpd, "cpd_category_values"))
 ```
 
 `shg_join_cpd_runs()` joins the two tables into one data frame, adding `cigarettes_per_day`, for analysis or `write.csv()`. Everyone keeps their row; never smokers get `NA` in the CPD columns unless `keep_never_smokers = FALSE`:

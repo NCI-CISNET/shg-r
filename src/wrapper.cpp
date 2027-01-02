@@ -205,6 +205,16 @@ static vector<double> checkCpdInputs(SmokingSimulatorSharedData* pSharedData, bo
 }
 
 SmokingSimulatorSharedData* SHGInterface::acquireSharedData() {
+   // Setting the *_params_source properties only records where inputs came from. If the inputs
+   // are still the bundled ones, the user most likely expected them to be loaded.
+   if ((!smok_params_source_.empty() || !mort_params_source_.empty()) &&
+       input_data_folder == find_default_data_path()) {
+      Rcpp::Function warning("warning");
+      warning("smok_params_source / mort_params_source do not load anything: this run uses the "
+              "bundled inputs. Load parameter sets with shg_load_params().",
+              Rcpp::Named("call.") = false);
+   }
+
    const string initFile = input_data_folder + "/" + initiation_filename;
    const string cessFile = input_data_folder + "/" + cessation_filename;
    const string lifeFile = input_data_folder + "/" + mortality_filename_;
@@ -1335,7 +1345,8 @@ void SHGInterface::runSimSegment(int repeat,
 
    // Segment index: with main.cpp's per-segment counts (repsPerSegment + (seg < remainder)),
    // offset/repeat equals the segment index (integer division). Used by legacy streams only.
-   int segment_number = offset / repeat;
+   // An empty segment (more segments than people) has nothing to number.
+   int segment_number = repeat > 0 ? offset / repeat : 0;
    RNG_Strategy* perPersonRng = setupRNGStrategy(qSimulator.get(), segment_number);
 
    // Pre-check cpd_format to avoid per-iteration string comparison
@@ -1610,7 +1621,11 @@ Rcpp::List SHGInterface::buildConfig(bool debug, bool use_effective_runtime, boo
   config["rng_strategy"] = rng_strategy;
   config["legacy_rng_streams"] = legacy_rng_streams;
   config["legacy_mortality_lookup"] = legacy_mortality_lookup;
-  if (!cpd_category_values.empty()) config["cpd_category_values"] = get_cpd_category_values();
+  // A repro config records the values the run used, also those read from metadata.yml.
+  if (use_effective_runtime && has_effective_runtime_config_ && !run_cpd_values.empty())
+     config["cpd_category_values"] = Rcpp::NumericVector(run_cpd_values.begin(), run_cpd_values.end());
+  else if (!cpd_category_values.empty())
+     config["cpd_category_values"] = get_cpd_category_values();
   const bool use_effective = use_effective_runtime && has_effective_runtime_config_;
   config["number_of_segments"] = use_effective ? last_effective_number_of_segments_ : number_of_segments;
   // Reproducibility export (getReproConfig): omit num_threads — outcomes must not depend on
@@ -1871,6 +1886,9 @@ void SHGInterface::useConfig(Rcpp::List config) {
    }
    if (config.containsElementNamed("cpd_category_values")) {
       set_cpd_category_values(Rcpp::as<Rcpp::NumericVector>(config["cpd_category_values"]));
+   } else if (config.containsElementNamed("config_version")) {
+      // A full config without the key took its values from metadata.yml: don't keep old ones.
+      cpd_category_values.clear();
    }
    if (config.containsElementNamed("legacy_mortality_lookup")) {
       set_legacy_mortality_lookup(Rcpp::as<bool>(config["legacy_mortality_lookup"]));

@@ -1322,6 +1322,39 @@ void strip_line_terminator(char* line) {
    if (line) line[strcspn(line, "\r\n")] = '\0';
 }
 
+// Data rows are split with strtok, which skips empty cells and returns NULL at the end of a
+// short row. Check a row first: its first `needed` comma-separated fields must be present and
+// not blank, and with `exact` no further non-blank field may follow. Returns false for a
+// blank line, true for a complete row.
+static bool require_row_fields(const char* line, long needed, bool exact,
+                               const char* file, long lineNumber) {
+   long index = 0, present = 0, extra = 0;
+   bool blankLine = true, fieldHasText = false;
+   for (const char* c = line; ; ++c) {
+      if (*c == ',' || *c == '\0') {
+         if (fieldHasText) {
+            if (index < needed) present++;
+            else extra++;
+         }
+         index++;
+         fieldHasText = false;
+         if (*c == '\0') break;
+      } else if (*c != ' ' && *c != '\t' && *c != '\r' && *c != '\n') {
+         fieldHasText = true;
+         blankLine = false;
+      }
+   }
+   if (blankLine) return false;
+   if (present < needed || (exact && extra > 0)) {
+      char message[500];
+      snprintf(message, sizeof(message),
+               "Row %ld of the data rows in file %s needs %ld values, one in every column; it has a missing, blank or extra value.\n",
+               lineNumber, file, needed);
+      throw SimException("Error", message);
+   }
+   return true;
+}
+
 static bool csv_token_ieq(const char* token, const char* word) {
    if (!token || !word) return false;
    while (*token && *word) {
@@ -1356,7 +1389,7 @@ static void csv_header_expect_race_or_sex(const char* path, const char* firstCol
 
 void Smoking_Simulator::LoadCPDFile(const char* sCpdFile) {
 std::lock_guard<std::mutex> lock(dataMutex);
-   char     sInputLine[3001],
+   char     sInputLine[32768],
             sErrorMessage[500],
            *pTokenPtr            = 0;
    long     lMaxLinesExpected,
@@ -1396,13 +1429,13 @@ std::lock_guard<std::mutex> lock(dataMutex);
       if (bIsCsv) {
          // CSV layout: single header row "RACE,SEX,START_YOB,END_YOB,AGE,CAT1,...,CATn".
          // Number of CAT* columns => intensity groups; min/max age are inferred from body rows.
-         if (fgets(sInputLine, 3000, pCpdFile) == NULL) {
+         if (fgets(sInputLine, sizeof(sInputLine), pCpdFile) == NULL) {
             snprintf(sErrorMessage, sizeof(sErrorMessage), "Error reading CSV header of file %s", sCpdFile);
             throw SimException("Error", sErrorMessage);
          }
          strip_line_terminator(sInputLine);
          {
-            char hdrProbe[3001];
+            char hdrProbe[32768];
             strncpy(hdrProbe, sInputLine, sizeof(hdrProbe) - 1);
             hdrProbe[sizeof(hdrProbe) - 1] = '\0';
             char* firstCol = strtok(hdrProbe, ",");
@@ -1424,7 +1457,7 @@ std::lock_guard<std::mutex> lock(dataMutex);
          // Pre-scan body for min/max age; dims (race, sex, cohorts) come from previously-loaded initiation.
          const long dataStart = ftell(pCpdFile);
          wMinAgeValue = LONG_MAX; wMaxAgeValue = LONG_MIN;
-         while (fgets(sInputLine, 3000, pCpdFile) != NULL) {
+         while (fgets(sInputLine, sizeof(sInputLine), pCpdFile) != NULL) {
             strip_line_terminator(sInputLine);
             pTokenPtr = strtok(sInputLine, ","); if (!pTokenPtr) continue;
             if (csvHasRaceCol) pTokenPtr = strtok(NULL, ",");  // sex
@@ -1448,7 +1481,7 @@ std::lock_guard<std::mutex> lock(dataMutex);
 
       } else {
          // Legacy .txt layout: line 1 = first data line, docs, dim row (race,sex,cohorts,minAge,maxAge,nIntensity).
-         if (fgets(sInputLine, 3000, pCpdFile) == NULL) {
+         if (fgets(sInputLine, sizeof(sInputLine), pCpdFile) == NULL) {
             snprintf(sErrorMessage, sizeof(sErrorMessage), "Error reading first DATA line of file %s", sCpdFile);
             throw SimException("Error", sErrorMessage);
          }
@@ -1462,13 +1495,13 @@ std::lock_guard<std::mutex> lock(dataMutex);
          }
 
          for (i = 2; i < wFirstDataLine; i++) {
-            if (fgets(sInputLine, 3000, pCpdFile) == NULL) {
+            if (fgets(sInputLine, sizeof(sInputLine), pCpdFile) == NULL) {
                snprintf(sErrorMessage, sizeof(sErrorMessage), "Error in  file %s, End of File reached before location of first data line as specified in line 1\n", sCpdFile);
                throw SimException("Error", sErrorMessage);
             }
          }
 
-         if (fgets(sInputLine, 3000, pCpdFile) == NULL) {
+         if (fgets(sInputLine, sizeof(sInputLine), pCpdFile) == NULL) {
             snprintf(sErrorMessage, sizeof(sErrorMessage), "Error reading first DATA line of file %s", sCpdFile);
             throw SimException("Error", sErrorMessage);
          }
@@ -1533,11 +1566,16 @@ std::lock_guard<std::mutex> lock(dataMutex);
       glCpdRowsSkipped = 0;
       glCpdRowsLoaded = 0;
 
-      while (fgets(sInputLine, 3000, pCpdFile) != NULL) {
+      while (fgets(sInputLine, sizeof(sInputLine), pCpdFile) != NULL) {
          strip_line_terminator(sInputLine);
 
          lNumLinesRead++;
 
+         if (!require_row_fields(sInputLine, ((bIsCsv && !csvHasRaceCol) ? 4 : 5) + gwNumIntensityGrps,
+                                 bIsCsv, sCpdFile, lNumLinesRead)) {
+            lNumLinesRead--;
+            continue;
+         }
          pTokenPtr          = strtok(sInputLine, ",");
          if (bIsCsv) {
             if (csvHasRaceCol) {
@@ -2143,6 +2181,11 @@ void Smoking_Simulator::LoadProbabilityData(const char* sDataFileName, DataType 
       while (fgets(sInputLine, 3000, pProbabilityFile) != NULL) {
          strip_line_terminator(sInputLine);
          lNumLinesRead++;
+         if (!require_row_fields(sInputLine, ((bIsCsv && !csvHasRaceCol) ? 2 : 3) + gwNumBirthCohorts,
+                                 false, sDataFileName, lNumLinesRead)) {
+            lNumLinesRead--;
+            continue;
+         }
          pTokenPtr  = strtok(sInputLine, ",");
          if (bIsCsv) {
             if (csvHasRaceCol) {
@@ -2221,7 +2264,7 @@ void Smoking_Simulator::LoadProbabilityData(const char* sDataFileName, DataType 
 // Renamed from LoadOtherCODFile — "OCD" suggested a single other-cause table; both ACM and OCM-style files use this path.
 void Smoking_Simulator::LoadMortalityFile(const char* sMortalityFileName) {
 std::lock_guard<std::mutex> lock(dataMutex);
-   char     sInputLine[1001],
+   char     sInputLine[32768],
             sErrorMessage[500],
            *pTokenPtr            = 0;
    long     lMaxNumLines,
@@ -2260,7 +2303,7 @@ std::lock_guard<std::mutex> lock(dataMutex);
          }
          strip_line_terminator(sInputLine);
          {
-            char hdrProbe[1001];
+            char hdrProbe[32768];
             strncpy(hdrProbe, sInputLine, sizeof(hdrProbe) - 1);
             hdrProbe[sizeof(hdrProbe) - 1] = '\0';
             char* firstCol = strtok(hdrProbe, ",");
@@ -2407,6 +2450,11 @@ std::lock_guard<std::mutex> lock(dataMutex);
       while (fgets(sInputLine, sizeof(sInputLine), pMortalityFile)!=NULL) {
          strip_line_terminator(sInputLine);
          lNumLinesRead++;
+         if (!require_row_fields(sInputLine, (bIsCsv && !csvHasRaceCol) ? 3 : 4, false,
+                                 sMortalityFileName, lNumLinesRead)) {
+            lNumLinesRead--;
+            continue;
+         }
          pTokenPtr  = strtok(sInputLine, ",");
          if (bIsCsv) {
             if (csvHasRaceCol) {

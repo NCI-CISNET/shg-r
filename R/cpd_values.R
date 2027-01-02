@@ -30,6 +30,8 @@
     bad <- function(problem) {
       stop("cpd_categories in ", path, ": category ", k, " ", problem, call. = FALSE)
     }
+    if (!is.list(category))
+      bad("needs a 'value' entry, for example {value: 10}.")
     value <- category[["value"]]
     if (!.shg_is_cpd_value(value))
       bad("needs a positive integer as its 'value'.")
