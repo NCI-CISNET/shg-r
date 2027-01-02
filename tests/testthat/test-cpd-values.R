@@ -79,35 +79,35 @@ test_that("LegacyRunWebVersion needs the values too", {
 })
 
 write_text <- function(cpd_path, lines) {
-  writeLines(lines, file.path(dirname(dirname(cpd_path)), "cpd_categories.txt"))
+  writeLines(lines, file.path(dirname(dirname(cpd_path)), "cpd_category_values.txt"))
   cpd_path
 }
 
-test_that("cpd_categories.txt comes before metadata.yml, and user values before both", {
+test_that("cpd_category_values.txt comes before metadata.yml, and user values before both", {
   path <- write_text(write_set(two), c("# cigarettes per day", "5", "25"))
   expect_equal(resolve(numeric(0), path, 2), c(5, 25))
   expect_equal(resolve(c(7, 30), path, 2), c(7, 30))
   expect_equal(resolve(numeric(0), write_text(write_set(), "5, 25  # one line"), 2), c(5, 25))
   # next to cpd.csv itself
   path <- write_set()
-  writeLines(c("5", "25"), file.path(dirname(path), "cpd_categories.txt"))
+  writeLines(c("5", "25"), file.path(dirname(path), "cpd_category_values.txt"))
   expect_equal(resolve(numeric(0), path, 2), c(5, 25))
 })
 
-test_that("cpd_categories.txt gets the same checks, with no fallback to metadata.yml", {
+test_that("cpd_category_values.txt gets the same checks, with no fallback to metadata.yml", {
   expect_error(resolve(numeric(0), write_text(write_set(two), c("3", "10", "20")), 2), "has 3 values")
   for (bad in list("3, x", c("3", "12.5"), c("0", "5"), "# nothing here")) {
     expect_error(resolve(numeric(0), write_text(write_set(two), bad), 2), "positive integer")
   }
 })
 
-test_that("a run and a zip load use cpd_categories.txt", {
+test_that("a run and a zip load use cpd_category_values.txt", {
   from <- system.file("extdata", "2018", package = "SmokingHistoryGenerator")
   dir <- tempfile("shg_txt_")
   dir.create(dir)
   on.exit(unlink(dir, recursive = TRUE), add = TRUE)
   file.copy(file.path(from, c("smok", "mort")), dir, recursive = TRUE)
-  writeLines(c("4", "11", "21", "31", "41", "61"), file.path(dir, "smok", "cpd_categories.txt"))
+  writeLines(c("4", "11", "21", "31", "41", "61"), file.path(dir, "smok", "cpd_category_values.txt"))
   shg <- new(SHGInterface)
   shg$input_data_folder <- dir
   shg$cpd_format <- "runs"
@@ -122,8 +122,8 @@ test_that("a run and a zip load use cpd_categories.txt", {
   file.copy(file.path(from, "smok", c("initiation.csv", "cessation.csv", "cpd.csv")),
             file.path(smok, "params"))
   file.copy(file.path(from, "mort", "acm.csv"), file.path(mort, "params"))
-  file.copy(file.path(dir, "smok", "cpd_categories.txt"), smok)
+  file.copy(file.path(dir, "smok", "cpd_category_values.txt"), smok)
   merged <- file.path(dir, "merged")
   SmokingHistoryGenerator:::.shg_materialize_engine_tree(smok, mort, merged)
-  expect_true(file.exists(file.path(merged, "smok", "cpd_categories.txt")))
+  expect_true(file.exists(file.path(merged, "smok", "cpd_category_values.txt")))
 })

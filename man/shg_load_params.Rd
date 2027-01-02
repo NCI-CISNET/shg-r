@@ -33,7 +33,7 @@ and sets \code{input_data_folder} plus relative input filenames on the
 
 Each zip uses the \strong{shg-params} release layout (\verb{params/} CSVs plus
 \code{metadata.yml}; the smoking \code{metadata.yml} should give each CPD category's
-value in a \code{cpd_categories} block, or a \code{cpd_categories.txt} file can). The
+value in a \code{cpd_categories} block, or a \code{cpd_category_values.txt} file can). The
 simulator expects \verb{smok/*.csv} and \verb{mort/*.csv}
 under one folder; this function materializes that tree from the two zips.
 }

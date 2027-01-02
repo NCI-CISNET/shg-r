@@ -6,7 +6,7 @@
   is.numeric(x) && length(x) == 1L && is.finite(x) && x >= 1 && x == round(x)
 }
 
-# A file of the smoking parameter set (metadata.yml, cpd_categories.txt): next to the CPD file,
+# A file of the smoking parameter set (metadata.yml, cpd_category_values.txt): next to the CPD file,
 # or (shg-params release layout, params/cpd.csv) one directory up.
 .shg_cpd_sidecar_path <- function(cpd_path, name) {
   dir <- dirname(cpd_path)
@@ -46,7 +46,7 @@
   }, numeric(1), USE.NAMES = FALSE)
 }
 
-# Values from cpd_categories.txt: one per category, in category order, separated by new lines,
+# Values from cpd_category_values.txt: one per category, in category order, separated by new lines,
 # spaces or commas. Text after "#" is a comment.
 .shg_cpd_values_from_text <- function(path) {
   lines <- sub("#.*$", "", readLines(path, warn = FALSE, encoding = "UTF-8"))
@@ -61,11 +61,11 @@
   values
 }
 
-# Values from the files of the parameter set: cpd_categories.txt if there is one, else the
+# Values from the files of the parameter set: cpd_category_values.txt if there is one, else the
 # cpd_categories block of metadata.yml, else NULL. n_categories is NULL when the caller does
 # not know it (the engine checks the count then).
 .shg_cpd_values_from_files <- function(cpd_path, n_categories = NULL) {
-  path <- .shg_cpd_sidecar_path(cpd_path, "cpd_categories.txt")
+  path <- .shg_cpd_sidecar_path(cpd_path, "cpd_category_values.txt")
   if (!is.null(path)) {
     values <- .shg_cpd_values_from_text(path)
     if (!is.null(n_categories) && length(values) != n_categories) {
@@ -87,7 +87,7 @@
 .shg_cpd_missing_message <- function(categories = "the") {
   paste0("Cigarettes per day are not specified for ", categories, " CPD categories. ",
          "Set one integer per category in shg$cpd_category_values, or give them in the smoking ",
-         "parameter set's cpd_categories.txt or in the cpd_categories block of its metadata.yml ",
+         "parameter set's cpd_category_values.txt or in the cpd_categories block of its metadata.yml ",
          "(see README, \"CPD categories\"). ",
          "For the US (NHIS) categories: shg$cpd_category_values <- c(3, 10, 20, 30, 40, 60). ",
          "Other parameter sets may differ.")
@@ -111,7 +111,7 @@
   values
 }
 
-# cpd_category_values set by the user, else cpd_categories.txt, else metadata.yml. Anything
+# cpd_category_values set by the user, else cpd_category_values.txt, else metadata.yml. Anything
 # else stops the run.
 .shg_resolve_cpd_values <- function(user_values, cpd_path, n_categories) {
   if (length(user_values)) {

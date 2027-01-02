@@ -279,7 +279,7 @@ The `sparse` strings hold one value per smoking age, starting at the initiation 
 Give one value per category (each `CAT` column of the CPD file) in one of three places. The first one found is used:
 
 1. the `cpd_category_values` property;
-2. a `cpd_categories.txt` file in the smoking parameter set;
+2. a `cpd_category_values.txt` file in the smoking parameter set;
 3. the `cpd_categories` block of the parameter set's `metadata.yml`.
 
 The values are used for the cigarettes per day output and by the former-smoker mortality formula, which uses each person's average CPD. The mortality file needs exactly one `CS_CAT` column per category.
@@ -288,7 +288,7 @@ Earlier versions of SHG-R assumed 6 categories worth 3, 10, 20, 30, 40 and 60 ci
 
 Both files go next to `cpd.csv`, or one level above a `params/` folder; `load_params()` picks them up.
 
-`cpd_categories.txt` lists the values in category order, separated by new lines, spaces or commas. Text after `#` is a comment:
+`cpd_category_values.txt` lists the values in category order, separated by new lines, spaces or commas. Text after `#` is a comment:
 
 ```text
 # cigarettes per day for categories 1 to 6

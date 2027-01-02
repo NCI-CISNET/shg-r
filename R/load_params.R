@@ -20,7 +20,7 @@
 #'
 #' Each zip uses the **shg-params** release layout (`params/` CSVs plus
 #' `metadata.yml`; the smoking `metadata.yml` should give each CPD category's
-#' value in a `cpd_categories` block, or a `cpd_categories.txt` file can). The
+#' value in a `cpd_categories` block, or a `cpd_category_values.txt` file can). The
 #' simulator expects `smok/*.csv` and `mort/*.csv`
 #' under one folder; this function materializes that tree from the two zips.
 #'
@@ -415,10 +415,10 @@ clear_params_cache <- shg_clear_params_cache
   meta <- file.path(smok_root, "metadata.yml")
   if (file.exists(meta))
     .shg_copy_or_link(meta, file.path(smk_out, "metadata.yml"))
-  # cpd_categories.txt, if the set has one: at its root or next to cpd.csv
-  text <- .shg_cpd_sidecar_path(file.path(smok_root, "params", "cpd.csv"), "cpd_categories.txt")
+  # cpd_category_values.txt, if the set has one: at its root or next to cpd.csv
+  text <- .shg_cpd_sidecar_path(file.path(smok_root, "params", "cpd.csv"), "cpd_category_values.txt")
   if (!is.null(text))
-    .shg_copy_or_link(text, file.path(smk_out, "cpd_categories.txt"))
+    .shg_copy_or_link(text, file.path(smk_out, "cpd_category_values.txt"))
   for (f in c("acm.csv", "ocm-excl-lung-cancer.csv")) {
     src <- file.path(mort_root, "params", f)
     if (file.exists(src))
@@ -445,10 +445,10 @@ clear_params_cache <- shg_clear_params_cache
   combined
 }
 
-# TRUE if the smoking set has cpd_categories.txt but a tree merged by an earlier version lacks it.
+# TRUE if the smoking set has cpd_category_values.txt but a tree merged by an earlier version lacks it.
 .shg_merge_lacks_cpd_text <- function(smok_src, combined) {
-  !file.exists(file.path(combined, "smok", "cpd_categories.txt")) &&
-    length(list.files(.shg_params_cache_path(smok_src), "^cpd_categories\\.txt$",
+  !file.exists(file.path(combined, "smok", "cpd_category_values.txt")) &&
+    length(list.files(.shg_params_cache_path(smok_src), "^cpd_category_values\\.txt$",
                       recursive = TRUE)) > 0
 }
 
