@@ -1389,7 +1389,7 @@ static void csv_header_expect_race_or_sex(const char* path, const char* firstCol
 
 void Smoking_Simulator::LoadCPDFile(const char* sCpdFile) {
 std::lock_guard<std::mutex> lock(dataMutex);
-   char     sInputLine[3001],
+   char     sInputLine[32768],
             sErrorMessage[500],
            *pTokenPtr            = 0;
    long     lMaxLinesExpected,
@@ -1429,13 +1429,13 @@ std::lock_guard<std::mutex> lock(dataMutex);
       if (bIsCsv) {
          // CSV layout: single header row "RACE,SEX,START_YOB,END_YOB,AGE,CAT1,...,CATn".
          // Number of CAT* columns => intensity groups; min/max age are inferred from body rows.
-         if (fgets(sInputLine, 3000, pCpdFile) == NULL) {
+         if (fgets(sInputLine, sizeof(sInputLine), pCpdFile) == NULL) {
             snprintf(sErrorMessage, sizeof(sErrorMessage), "Error reading CSV header of file %s", sCpdFile);
             throw SimException("Error", sErrorMessage);
          }
          strip_line_terminator(sInputLine);
          {
-            char hdrProbe[3001];
+            char hdrProbe[32768];
             strncpy(hdrProbe, sInputLine, sizeof(hdrProbe) - 1);
             hdrProbe[sizeof(hdrProbe) - 1] = '\0';
             char* firstCol = strtok(hdrProbe, ",");
@@ -1457,7 +1457,7 @@ std::lock_guard<std::mutex> lock(dataMutex);
          // Pre-scan body for min/max age; dims (race, sex, cohorts) come from previously-loaded initiation.
          const long dataStart = ftell(pCpdFile);
          wMinAgeValue = LONG_MAX; wMaxAgeValue = LONG_MIN;
-         while (fgets(sInputLine, 3000, pCpdFile) != NULL) {
+         while (fgets(sInputLine, sizeof(sInputLine), pCpdFile) != NULL) {
             strip_line_terminator(sInputLine);
             pTokenPtr = strtok(sInputLine, ","); if (!pTokenPtr) continue;
             if (csvHasRaceCol) pTokenPtr = strtok(NULL, ",");  // sex
@@ -1481,7 +1481,7 @@ std::lock_guard<std::mutex> lock(dataMutex);
 
       } else {
          // Legacy .txt layout: line 1 = first data line, docs, dim row (race,sex,cohorts,minAge,maxAge,nIntensity).
-         if (fgets(sInputLine, 3000, pCpdFile) == NULL) {
+         if (fgets(sInputLine, sizeof(sInputLine), pCpdFile) == NULL) {
             snprintf(sErrorMessage, sizeof(sErrorMessage), "Error reading first DATA line of file %s", sCpdFile);
             throw SimException("Error", sErrorMessage);
          }
@@ -1495,13 +1495,13 @@ std::lock_guard<std::mutex> lock(dataMutex);
          }
 
          for (i = 2; i < wFirstDataLine; i++) {
-            if (fgets(sInputLine, 3000, pCpdFile) == NULL) {
+            if (fgets(sInputLine, sizeof(sInputLine), pCpdFile) == NULL) {
                snprintf(sErrorMessage, sizeof(sErrorMessage), "Error in  file %s, End of File reached before location of first data line as specified in line 1\n", sCpdFile);
                throw SimException("Error", sErrorMessage);
             }
          }
 
-         if (fgets(sInputLine, 3000, pCpdFile) == NULL) {
+         if (fgets(sInputLine, sizeof(sInputLine), pCpdFile) == NULL) {
             snprintf(sErrorMessage, sizeof(sErrorMessage), "Error reading first DATA line of file %s", sCpdFile);
             throw SimException("Error", sErrorMessage);
          }
@@ -1566,7 +1566,7 @@ std::lock_guard<std::mutex> lock(dataMutex);
       glCpdRowsSkipped = 0;
       glCpdRowsLoaded = 0;
 
-      while (fgets(sInputLine, 3000, pCpdFile) != NULL) {
+      while (fgets(sInputLine, sizeof(sInputLine), pCpdFile) != NULL) {
          strip_line_terminator(sInputLine);
 
          lNumLinesRead++;
@@ -2262,7 +2262,7 @@ void Smoking_Simulator::LoadProbabilityData(const char* sDataFileName, DataType 
 // Renamed from LoadOtherCODFile — "OCD" suggested a single other-cause table; both ACM and OCM-style files use this path.
 void Smoking_Simulator::LoadMortalityFile(const char* sMortalityFileName) {
 std::lock_guard<std::mutex> lock(dataMutex);
-   char     sInputLine[1001],
+   char     sInputLine[32768],
             sErrorMessage[500],
            *pTokenPtr            = 0;
    long     lMaxNumLines,
@@ -2301,7 +2301,7 @@ std::lock_guard<std::mutex> lock(dataMutex);
          }
          strip_line_terminator(sInputLine);
          {
-            char hdrProbe[1001];
+            char hdrProbe[32768];
             strncpy(hdrProbe, sInputLine, sizeof(hdrProbe) - 1);
             hdrProbe[sizeof(hdrProbe) - 1] = '\0';
             char* firstCol = strtok(hdrProbe, ",");

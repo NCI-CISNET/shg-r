@@ -74,3 +74,20 @@ test_that("a rebuilt local zip gets a new cache key", {
   writeLines("rebuilt, longer", zip)
   expect_false(SmokingHistoryGenerator:::.shg_url_cache_key(zip) == first)
 })
+
+test_that("many CPD categories load", {
+  d <- input_copy()
+  cpd <- read.csv(file.path(d, "smok/cpd.csv"))
+  share <- as.data.frame(matrix(rowSums(cpd[, paste0("CAT", 1:6)]) / 80, nrow(cpd), 80))
+  names(share) <- paste0("CAT", 1:80)
+  write.csv(cbind(cpd[, 1:5], share), file.path(d, "smok/cpd.csv"), row.names = FALSE, quote = FALSE)
+  mort <- read.csv(file.path(d, "mort/acm.csv"))
+  smokers <- mort[rep("CS_CAT6", 80)]
+  names(smokers) <- paste0("CS_CAT", 1:80)
+  write.csv(cbind(mort[, c("RACE", "SEX", "YOB", "AGE", "NS")], smokers), file.path(d, "mort/acm.csv"),
+            row.names = FALSE, quote = FALSE)
+  shg <- new(SHGInterface)
+  shg$input_data_folder <- d
+  shg$cpd_category_values <- 1:80
+  expect_equal(nrow(shg$runSimFromFixedValues(200, 0, 0, 1950)), 200)
+})
