@@ -91,3 +91,10 @@ test_that("many CPD categories load", {
   shg$cpd_category_values <- 1:80
   expect_equal(nrow(shg$runSimFromFixedValues(200, 0, 0, 1950)), 200)
 })
+
+test_that("CPD helpers report shorthand metadata and keep NA", {
+  expect_identical(shg_cpd_to_cigarettes(NA, c(3, 10, 20)), NA_real_)
+  d <- input_copy()
+  writeLines("cpd_categories: {1: 3, 2: 10, 3: 20, 4: 30, 5: 40, 6: 60}", file.path(d, "smok/metadata.yml"))
+  expect_error(run_folder(d), "needs a 'value' entry")
+})
