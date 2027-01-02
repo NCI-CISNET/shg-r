@@ -42,3 +42,12 @@ test_that("blank lines in input files are ignored", {
     cat("\n", file = file.path(d, file), append = TRUE)
   expect_identical(run_folder(d), run_folder(bundled()))
 })
+
+test_that("useConfig() does not keep CPD values from an earlier setup", {
+  from_metadata <- new(SHGInterface)
+  config <- from_metadata$getConfig()
+  shg <- new(SHGInterface)
+  shg$cpd_category_values <- 1:6
+  shg$useConfig(config)
+  expect_length(shg$cpd_category_values, 0)
+})

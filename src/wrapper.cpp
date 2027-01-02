@@ -1871,6 +1871,9 @@ void SHGInterface::useConfig(Rcpp::List config) {
    }
    if (config.containsElementNamed("cpd_category_values")) {
       set_cpd_category_values(Rcpp::as<Rcpp::NumericVector>(config["cpd_category_values"]));
+   } else if (config.containsElementNamed("config_version")) {
+      // A full config without the key took its values from metadata.yml: don't keep old ones.
+      cpd_category_values.clear();
    }
    if (config.containsElementNamed("legacy_mortality_lookup")) {
       set_legacy_mortality_lookup(Rcpp::as<bool>(config["legacy_mortality_lookup"]));
