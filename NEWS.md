@@ -2,6 +2,17 @@
 
 ## 7.2.0
 
+### Fixes found in pre-release testing
+
+- A data row with a missing or blank value in a CPD, initiation or cessation file now stops the run with an error instead of crashing R. Blank lines are ignored.
+- `useConfig()` with a config that has no `cpd_category_values` no longer keeps values set earlier on the object.
+- `getReproConfig()` records the CPD values the run used, including those read from `metadata.yml`.
+- Saved YAML configs keep large seeds and counts exactly.
+- A local parameter zip rebuilt at the same path is extracted again.
+- Setting `smok_params_source` or `mort_params_source` without loading the parameter set now warns.
+- Large numbers of CPD categories load, and more segments than people no longer divides by zero.
+- Clearer error for shorthand `cpd_categories`, and `shg_cpd_to_cigarettes(NA, ...)` returns one `NA`.
+
 ### Any number of CPD categories
 
 - CPD files may have any number of categories (one per `CAT` column). The mortality file needs exactly one `CS_CAT` column for each.
@@ -34,7 +45,7 @@
 ### Xoshiro256 random number strategy (opt-in)
 
 - New `rng_strategy = "Xoshiro256"` uses xoshiro256++ with per-person streams, so like the default `RngStream` it gives common random numbers: results do not depend on `number_of_segments` or `num_threads`, and a scenario change leaves unaffected people's draws unchanged.
-- About 1.8× faster single-threaded than `RngStream` and about 1.3× faster on all cores (1M people, averaged over 20-year birth cohorts 1900–2020, NHIS-2018 inputs, 12-core Apple M3 Pro: 2.09 s → 1.16 s single-threaded, 0.51 s → 0.39 s at 10 threads).
+- When added, about 1.8× faster single-threaded than `RngStream` and about 1.3× faster on all cores (about 1.2× in the released 7.2.0, after the speed-ups below) (1M people, averaged over 20-year birth cohorts 1900–2020, NHIS-2018 inputs, 12-core Apple M3 Pro: 2.09 s → 1.16 s single-threaded, 0.51 s → 0.39 s at 10 threads).
 - Set the seed with `xoshiro_seed` (a whole number in [0, 2^53), default 12345). It is saved in configs as a single `seeds` value and written as `<XOSHIRO_SEED>` in output file headers.
 - Each person's four streams start from consecutive SplitMix64 outputs keyed by the seed, so every stream starts from a different state. Unlike `RngStream` substreams, the streams are not proven non-overlapping; with a period of 2^256 and a few hundred draws per stream, the chance of any overlap is below 1e-50 even for 10 billion people. `RngStream` remains the default for models that need the formal guarantee.
 - Results differ from both `RngStream` modes for the same seed. Engine build id is now `6.7.0`.
