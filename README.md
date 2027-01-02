@@ -342,7 +342,7 @@ shg$cpd_format <- "runs"
 sim <- shg$runSimFromFixedValues(1000, 0, 0, 1950)
 head(sim$cpd)
 #>   person start_age end_age cpd_category
-sim$cpd$cigarettes_per_day <- shg_cpd_to_cigarettes(sim$cpd$cpd_category)
+sim$cpd$cigarettes_per_day <- shg_cpd_to_cigarettes(sim$cpd$cpd_category, attr(sim$cpd, "cpd_category_values"))
 ```
 
 `shg_join_cpd_runs()` joins the two tables into one data frame, adding `cigarettes_per_day`, for analysis or `write.csv()`. Everyone keeps their row; never smokers get `NA` in the CPD columns unless `keep_never_smokers = FALSE`:
