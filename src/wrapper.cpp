@@ -1335,7 +1335,8 @@ void SHGInterface::runSimSegment(int repeat,
 
    // Segment index: with main.cpp's per-segment counts (repsPerSegment + (seg < remainder)),
    // offset/repeat equals the segment index (integer division). Used by legacy streams only.
-   int segment_number = offset / repeat;
+   // An empty segment (more segments than people) has nothing to number.
+   int segment_number = repeat > 0 ? offset / repeat : 0;
    RNG_Strategy* perPersonRng = setupRNGStrategy(qSimulator.get(), segment_number);
 
    // Pre-check cpd_format to avoid per-iteration string comparison

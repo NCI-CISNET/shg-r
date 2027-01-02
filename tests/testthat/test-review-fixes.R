@@ -98,3 +98,9 @@ test_that("CPD helpers report shorthand metadata and keep NA", {
   writeLines("cpd_categories: {1: 3, 2: 10, 3: 20, 4: 30, 5: 40, 6: 60}", file.path(d, "smok/metadata.yml"))
   expect_error(run_folder(d), "needs a 'value' entry")
 })
+
+test_that("more segments than people is not a division by zero", {
+  shg <- new(SHGInterface)
+  shg$number_of_segments <- 8
+  expect_equal(nrow(shg$runSimFromFixedValues(3, 0, 0, 1950)), 3)
+})
