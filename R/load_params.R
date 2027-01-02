@@ -143,7 +143,14 @@ clear_params_cache <- shg_clear_params_cache
   seg <- gsub("[^A-Za-z0-9._@-]", "_", seg)
   tf <- tempfile()
   on.exit(unlink(tf), add = TRUE)
-  writeLines(url, tf)
+  # A local zip rebuilt at the same path gets a new key, so it is extracted again.
+  stamp <- if (.shg_is_local_path(url) && file.exists(url)) {
+    info <- file.info(url)
+    paste(url, info$size, format(as.numeric(info$mtime), digits = 17))
+  } else {
+    url
+  }
+  writeLines(stamp, tf)
   h <- substring(tools::md5sum(tf)[[1]], 1, 8)
   paste0(seg, "_", h)
 }

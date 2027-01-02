@@ -65,3 +65,12 @@ test_that("getReproConfig() records the CPD values the run used", {
   shg$runSimFromFixedValues(100, 0, 0, 1950)
   expect_equal(as.numeric(shg$getReproConfig()$cpd_category_values), c(3, 10, 20, 30, 40, 60))
 })
+
+test_that("a rebuilt local zip gets a new cache key", {
+  zip <- tempfile(fileext = ".zip")
+  writeLines("one", zip)
+  first <- SmokingHistoryGenerator:::.shg_url_cache_key(zip)
+  expect_identical(SmokingHistoryGenerator:::.shg_url_cache_key(zip), first)
+  writeLines("rebuilt, longer", zip)
+  expect_false(SmokingHistoryGenerator:::.shg_url_cache_key(zip) == first)
+})
